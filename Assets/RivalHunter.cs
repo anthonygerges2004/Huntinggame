@@ -199,7 +199,7 @@ public class RivalHunter : MonoBehaviour
         Animal prey = target;
         aimTime = 0;
         if (!Eligible(prey) || !CanSee(prey)) return;
-        GameAudio.Gunshot(HuntWeapon.Rifle);
+        GameAudio.GunshotAt(HuntWeapon.Rifle, transform.position);
         prey.RivalKill((prey.transform.position - transform.position).normalized);
         Claim(prey);
         target = null;

@@ -28,6 +28,9 @@ public static class ItemIcons
             case "Shotgun": tex = Paint(Parts(28f, GunParts(0))); break;
             case "Rifle": tex = Paint(Parts(28f, GunParts(1))); break;
             case "Sniper": tex = Paint(Parts(28f, GunParts(2))); break;
+            case "RawFish": tex = Paint(RawFishIcon); break;
+            case "CookedFish": tex = Paint(CookedFishIcon); break;
+            case "FishingRod": tex = Paint(RodIcon); break;
             default: tex = null; break;
         }
 
@@ -246,6 +249,46 @@ public static class ItemIcons
             c.a = 1f;
             return c;
         };
+    }
+
+    static Color RawFishIcon(Vector2 p, out float sdf) => FishShape(p, out sdf, false);
+    static Color CookedFishIcon(Vector2 p, out float sdf) => FishShape(p, out sdf, true);
+
+    // A side-on fish: oval body, forked tail, eye; silver-blue raw, golden with grill marks cooked.
+    static Color FishShape(Vector2 p, out float sdf, bool cooked)
+    {
+        Vector2 c = new Vector2(0.46f, 0.5f);
+        float body = Ellipse(p - c, new Vector2(0.3f, 0.15f));
+        Vector2 q = p - new Vector2(0.8f, 0.5f);
+        float tail = Mathf.Max(Mathf.Abs(q.y) - (0.02f + q.x * 1.1f), Mathf.Max(-q.x, q.x - 0.13f));
+        sdf = Mathf.Min(body, tail);
+
+        float shade = Mathf.Clamp01((p.y - 0.36f) / 0.3f);
+        Color col = cooked
+            ? Color.Lerp(new Color(0.55f, 0.30f, 0.10f), new Color(0.93f, 0.66f, 0.32f), shade)
+            : Color.Lerp(new Color(0.78f, 0.84f, 0.86f), new Color(0.26f, 0.42f, 0.55f), shade);
+        if (cooked && Mathf.Repeat((p.x + p.y) * 9f, 1f) < 0.12f && body < 0f)
+            col *= 0.45f; // grill marks
+        if (!cooked && body < 0f && Mathf.Abs(p.y - 0.5f) < 0.012f)
+            col = Color.Lerp(col, new Color(0.9f, 0.55f, 0.6f), 0.6f); // lateral line
+        float eye = (p - new Vector2(0.27f, 0.54f)).magnitude;
+        if (eye < 0.028f)
+            col = eye < 0.014f ? new Color(0.05f, 0.05f, 0.05f) : new Color(0.95f, 0.95f, 0.9f);
+        return col;
+    }
+
+    // A rod on the diagonal with a reel near the handle and a line hanging from the tip.
+    static Color RodIcon(Vector2 p, out float sdf)
+    {
+        float rod = Capsule(p, new Vector2(0.18f, 0.18f), new Vector2(0.84f, 0.84f), 0.018f);
+        float handle = Capsule(p, new Vector2(0.14f, 0.14f), new Vector2(0.32f, 0.32f), 0.04f);
+        float reel = (p - new Vector2(0.33f, 0.24f)).magnitude - 0.065f;
+        float line = Mathf.Max(Mathf.Abs(p.x - 0.84f) - 0.006f, Mathf.Max(0.42f - p.y, p.y - 0.84f));
+        sdf = Mathf.Min(Mathf.Min(rod, handle), Mathf.Min(reel, line));
+        if (reel < 0f) return new Color(0.75f, 0.76f, 0.78f);
+        if (handle < 0f) return new Color(0.35f, 0.22f, 0.12f);
+        if (line < 0f && rod >= 0f) return new Color(0.92f, 0.92f, 0.88f);
+        return Color.Lerp(new Color(0.18f, 0.18f, 0.2f), new Color(0.55f, 0.15f, 0.12f), p.x);
     }
 
     static Color Logs(Vector2 p, out float sdf)

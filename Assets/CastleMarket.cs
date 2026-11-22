@@ -375,6 +375,11 @@ public class CastleShop : MonoBehaviour
             else if (Keyboard.current.digit4Key.wasPressedThisFrame) BuySkin(3);
             return;
         }
+        if (Keyboard.current.digit0Key.wasPressedThisFrame)
+        {
+            BuyNightVision();
+            return;
+        }
         if (Keyboard.current.digit1Key.wasPressedThisFrame)
             GunOrAmmo(0);
         else if (Keyboard.current.digit2Key.wasPressedThisFrame)
@@ -561,6 +566,19 @@ public class CastleShop : MonoBehaviour
         inv.GrantRankWeapons();
         Notice(inv.OwnsWeapon(o.weapon) ? "Free rank reward added to your bag."
             : "This gun is a free rank reward. Make room in your bag to collect it.");
+    }
+
+    void BuyNightVision()
+    {
+        if (NightVision.Owned)
+        {
+            Notice("You already have night-vision goggles. Press N to wear them.");
+            return;
+        }
+        if (!PayCoins(NightVision.Price))
+            return;
+        NightVision.Owned = true;
+        Notice("Bought night-vision goggles. Press N to wear them after dark.");
     }
 
     bool PayCoins(int coins)
@@ -858,6 +876,7 @@ public class CastleShop : MonoBehaviour
                 "8  " + GearLine(),
                 LighterBuyLine(),
                 LighterRentLine(),
+                NightVision.Owned ? "0  Night-vision goggles   owned, N to wear" : "0  Night-vision goggles   " + NightVision.Price + " coins",
                 "9  Browse gun skins"
             };
         }

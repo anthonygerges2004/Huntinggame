@@ -766,6 +766,9 @@ public partial class Inventory
             case ItemKind.Pistol: return "PISTOL";
             case ItemKind.SMG: return "SMG";
             case ItemKind.Axe: return "HAND AXE";
+            case ItemKind.FishingRod: return "FISHING ROD";
+            case ItemKind.RawFish: return "RAW FISH";
+            case ItemKind.CookedFish: return "GRILLED FISH";
             case ItemKind.Carcass: return "CARCASS";
             case ItemKind.Pelt: return "PELT";
             default: return "";
@@ -781,6 +784,9 @@ public partial class Inventory
             case ItemKind.SpoiledMeat: return "BAIT";
             case ItemKind.Wood: return "MATERIAL";
             case ItemKind.Axe: return "TOOL";
+            case ItemKind.FishingRod: return "TOOL";
+            case ItemKind.RawFish: return "FOOD";
+            case ItemKind.CookedFish: return "FOOD";
             case ItemKind.Carcass: return "CARCASS";
             case ItemKind.Pelt: return "PELT";
             default: return "WEAPON";
@@ -796,6 +802,9 @@ public partial class Inventory
             case ItemKind.SpoiledMeat: return new Color(0.66f, 0.76f, 0.36f);
             case ItemKind.Wood: return new Color(0.80f, 0.62f, 0.40f);
             case ItemKind.Axe: return new Color(0.80f, 0.82f, 0.86f);
+            case ItemKind.FishingRod: return new Color(0.80f, 0.82f, 0.86f);
+            case ItemKind.RawFish: return new Color(0.62f, 0.78f, 0.86f);
+            case ItemKind.CookedFish: return new Color(0.95f, 0.70f, 0.40f);
             case ItemKind.Carcass: return new Color(0.82f, 0.38f, 0.32f);
             case ItemKind.Pelt: return new Color(0.92f, 0.74f, 0.46f);
             default: return new Color(0.58f, 0.74f, 0.95f);
@@ -814,6 +823,12 @@ public partial class Inventory
                 return "Not fit to eat. Place it as bait (X) to draw prey in for a while. At night, away from the fire, it can lure something big.";
             case ItemKind.Wood:
                 return "Chopped from trees (E). Feeds the campfire and builds shelter (B). A fire keeps you warm and predators away.";
+            case ItemKind.FishingRod:
+                return "Select it, face the river or the lake and click to cast. When the float dips, click to strike, then hold to reel. Ease off when the line goes red or it snaps.";
+            case ItemKind.RawFish:
+                return "Fresh from the water. Cook it on a lit fire (C). Raw fish is not worth the risk.";
+            case ItemKind.CookedFish:
+                return "Grilled over the fire. Restores 30 health and some hunger. Press Q to eat; when you are hurt, fish is eaten first.";
             case ItemKind.Axe:
                 return "A trusty hand axe. Click or press E to chop trees for firewood, and right-click to throw it at prey. Walk over it to pick it back up.";
             case ItemKind.Shotgun:

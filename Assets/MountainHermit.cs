@@ -323,7 +323,7 @@ public class MountainHermit : MonoBehaviour
 
     static Material smokeMaterial;
 
-    static Material SmokeMaterial()
+    internal static Material SmokeMaterial()
     {
         if (smokeMaterial != null)
             return smokeMaterial;

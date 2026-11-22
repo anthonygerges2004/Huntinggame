@@ -23,7 +23,10 @@ public partial class Inventory : MonoBehaviour
         Carcass,
         Pelt,
         Pistol,
-        SMG
+        SMG,
+        FishingRod,
+        RawFish,
+        CookedFish
     }
 
     struct Slot
@@ -37,6 +40,62 @@ public partial class Inventory : MonoBehaviour
     public static Inventory Instance;
     // True while the bag or the pause menu is open; gameplay input everywhere checks this.
     public static bool IsOpen => GamePause.Active || (Instance != null && Instance.inventoryOpen);
+
+    /// <summary>The fishing rod is out while its hotbar slot is selected.</summary>
+    public static bool RodInHand
+    {
+        get
+        {
+            if (Instance == null || CarcassBackCarry.IsCarrying) return false;
+            int i = Instance.selectedHotbar;
+            return i >= 0 && i < Instance.slots.Length && Instance.slots[i].count > 0 && Instance.slots[i].kind == ItemKind.FishingRod;
+        }
+    }
+
+    public int RawFishCount => CountItems(ItemKind.RawFish);
+    public int CookedFishCount => CountItems(ItemKind.CookedFish);
+
+    int CountItems(ItemKind kind)
+    {
+        int n = 0;
+        for (int i = 0; i < slots.Length; i++)
+            if (slots[i].kind == kind) n += slots[i].count;
+        return n;
+    }
+
+    /// <summary>A landed fish goes into the bag; false if there is no room.</summary>
+    public bool AddFish(int amount = 1)
+    {
+        return AddItem(ItemKind.RawFish, amount) == amount;
+    }
+
+    public bool CookOneFish()
+    {
+        if (CountItems(ItemKind.RawFish) <= 0)
+            return false;
+        if (RemoveItem(ItemKind.RawFish, 1) != 1)
+            return false;
+        if (AddItem(ItemKind.CookedFish, 1) != 1)
+        {
+            AddItem(ItemKind.RawFish, 1);
+            return false;
+        }
+        return true;
+    }
+
+    // Cooked fish is light, clean food: it fills you a little and heals properly.
+    bool EatCookedFish()
+    {
+        if (CountItems(ItemKind.CookedFish) <= 0 || (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead))
+            return false;
+        if (RemoveItem(ItemKind.CookedFish, 1) != 1)
+            return false;
+        if (SurvivalStats.Current != null)
+            SurvivalStats.Current.EatCooked();
+        if (PlayerHealth.Instance != null)
+            PlayerHealth.Instance.Heal(30f);
+        return true;
+    }
 
     /// <summary>The hand axe is out only while its hotbar slot is selected.</summary>
     public static bool AxeInHand
@@ -149,6 +208,7 @@ public partial class Inventory : MonoBehaviour
         // Start with a pistol and axe; further guns are free career rewards.
         slots[0] = new Slot { kind = ItemKind.Pistol, count = 1 };
         slots[1] = new Slot { kind = ItemKind.Axe, count = 1 };
+        slots[2] = new Slot { kind = ItemKind.FishingRod, count = 1 };
         selectedHotbar = 0;
 
         int startMeat = meat;
@@ -288,7 +348,7 @@ public partial class Inventory : MonoBehaviour
     public bool CookOneMeat()
     {
         if (meat <= 0)
-            return false;
+            return CookOneFish(); // no meat: the fire cooks a fish instead
 
         int rawSlot = FirstMeatSlot(false);
         if (rawSlot < 0)
@@ -340,10 +400,32 @@ public partial class Inventory : MonoBehaviour
             return;
         }
 
+        // Hurt: fish first, it heals. Otherwise meat first, it fills you up.
+        bool hurt = PlayerHealth.Instance != null && PlayerHealth.Instance.health < PlayerHealth.Instance.maxHealth * 0.9f;
+        if (hurt && EatCookedFish())
+        {
+            ShowNotice("Ate grilled fish. +30 health.");
+            rawConfirmUntil = 0f;
+            return;
+        }
+
         if (EatCookedMeat())
         {
             ShowNotice("Ate cooked meat.");
             rawConfirmUntil = 0f;
+            return;
+        }
+
+        if (EatCookedFish())
+        {
+            ShowNotice("Ate grilled fish. +30 health.");
+            rawConfirmUntil = 0f;
+            return;
+        }
+
+        if (CountItems(ItemKind.RawFish) > 0 && meat <= 0)
+        {
+            ShowNotice("Cook the fish on a fire first (C).");
             return;
         }
 
@@ -731,6 +813,12 @@ public partial class Inventory : MonoBehaviour
                 return "Carcass";
             case ItemKind.Pelt:
                 return "Pelt";
+            case ItemKind.FishingRod:
+                return "Rod";
+            case ItemKind.RawFish:
+                return "Fish";
+            case ItemKind.CookedFish:
+                return "Grilled";
             default:
                 return "";
         }
@@ -780,7 +868,9 @@ public partial class Inventory : MonoBehaviour
         {
             ItemKind kind = slots[selectedHotbar].kind;
             weapon = ToWeapon(kind);
-            if (kind == ItemKind.Axe)
+            if (kind == ItemKind.FishingRod)
+                line = "Fishing rod. Face the river or the lake and click to cast.";
+            else if (kind == ItemKind.Axe)
                 line = AxeSwing.HasAxe ? "Hand axe. Click or E to chop, right-click to throw." : "Your axe is out there. Walk over it to pick it up.";
             else
                 line = weapon == HuntWeapon.None ? ItemShortName(kind) : WeaponNotice(weapon);
@@ -988,7 +1078,7 @@ public partial class Inventory : MonoBehaviour
     /// <summary>One-of-a-kind items that never stack or drop: the guns and the axe.</summary>
     static bool IsGear(ItemKind kind)
     {
-        return IsWeapon(kind) || kind == ItemKind.Axe;
+        return IsWeapon(kind) || kind == ItemKind.Axe || kind == ItemKind.FishingRod;
     }
 
     static bool IsWeapon(ItemKind kind)

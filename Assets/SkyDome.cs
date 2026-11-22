@@ -69,6 +69,7 @@ public class SkyDome : MonoBehaviour
         sky.SetColor("_CloudShade", Color.Lerp(new Color(0.55f, 0.6f, 0.68f), new Color(0.6f, 0.42f, 0.4f), dusk));
         sky.SetFloat("_FogBlend", Mathf.Lerp(0.75f, 0.95f, cover));
         sky.SetFloat("_Exposure", Mathf.Lerp(1.15f, 1f, night));
+        sky.SetFloat("_Aurora", WildLegends.AuroraAmount * night);
     }
 
     void OnDestroy()

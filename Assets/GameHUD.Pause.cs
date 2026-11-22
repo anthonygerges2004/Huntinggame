@@ -19,6 +19,7 @@ public partial class GameHUD
         { "Z", "Drink" }, { "X", "Place bait" }, { "E", "Start/stop chop; hold: wood" }, { "B", "Build" },
         { "V", "Camera" }, { "T", "Bird cage" }, { "Y", "Sniper post" }, { "H", "Controls card" },
         { "Tab", "Hunter's Instinct" }, { "P", "Photo mode" }, { "J", "Journal" }, { "Esc", "Pause" },
+        { "N", "Night vision" }, { "U", "Send your hawk" }, { "Hold E", "Dig treasure" },
     };
 
     Canvas pauseCanvas;
@@ -205,7 +206,7 @@ public partial class GameHUD
             int col = i / rows;
             int row = i % rows;
             float x = col * colW;
-            float y = -48f - row * 34f;
+            float y = -48f - row * Mathf.Min(34f, 400f / rows); // always fits the card
             float capW = KeyCap(page, ControlKeys[i, 0], new Vector2(x, y));
             float textX = Mathf.Max(54f, capW + 10f);
             TMP_Text action = Text(page, ControlKeys[i, 1], 14f, TextMain, TextAlignmentOptions.MidlineLeft, false);

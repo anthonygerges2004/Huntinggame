@@ -18,6 +18,7 @@ Shader "HuntingGame/Sky"
         _CloudShade ("Cloud Shadow Colour", Color) = (0.55, 0.6, 0.68, 1)
         _FogBlend ("Horizon Fog Blend", Range(0, 1)) = 0.85
         _Exposure ("Exposure", Range(0.2, 3)) = 1.1
+        _Aurora ("Aurora", Range(0, 1)) = 0
     }
 
     SubShader
@@ -36,7 +37,7 @@ Shader "HuntingGame/Sky"
 
             float4 _ZenithColor, _HorizonColor, _GroundColor, _SunColor, _CloudShade;
             float4 _SunDir;
-            float _SunSize, _GlowAmount, _Night, _CloudCover, _CloudSpeed, _FogBlend, _Exposure;
+            float _SunSize, _GlowAmount, _Night, _CloudCover, _CloudSpeed, _FogBlend, _Exposure, _Aurora;
 
             struct appdata { float4 vertex : POSITION; };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
@@ -127,6 +128,18 @@ Shader "HuntingGame/Sky"
                     float moonDisk = smoothstep(0.99955, 0.99975, md);
                     float moonGlow = pow(saturate(md), 180.0) * 0.25 + pow(saturate(md), 18.0) * 0.06;
                     sky += float3(0.85, 0.9, 1.0) * (moonDisk * 1.4 + moonGlow) * _Night;
+                }
+
+                // Aurora: slow green-violet curtains rippling across the northern sky on spirit nights.
+                if (_Aurora > 0.01 && h > 0.02)
+                {
+                    float2 auv = dir.xz / (h + 0.25);
+                    float wave = sin(auv.x * 1.3 + _Time.y * 0.15 + fbm(auv * 0.6 + _Time.y * 0.03) * 4.0);
+                    float band = exp(-pow((auv.y - 0.9 - wave * 0.35) * 2.2, 2.0));
+                    float rays = 0.55 + 0.45 * fbm(float2(auv.x * 6.0 + _Time.y * 0.2, h * 3.0));
+                    float heightFade = smoothstep(0.02, 0.18, h) * (1.0 - smoothstep(0.55, 0.9, h));
+                    float3 aur = lerp(float3(0.15, 1.0, 0.45), float3(0.65, 0.25, 1.0), saturate(h * 2.2 - 0.2));
+                    sky += aur * band * rays * heightFade * _Aurora * 0.9;
                 }
 
                 // Clouds on a curved layer above the world, lit from the sun.

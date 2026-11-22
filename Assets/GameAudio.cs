@@ -98,6 +98,35 @@ public class GameAudio : MonoBehaviour
         Instance.player2D.PlayOneShot(clip, 1f);
     }
 
+    /// <summary>
+    /// A shot fired by someone else, out in the world: it comes from where they stand, fades with
+    /// distance and goes dull far away, instead of sounding like it went off in your own hands.
+    /// </summary>
+    public static void GunshotAt(HuntWeapon weapon, Vector3 position)
+    {
+        if (Instance == null || !Instance.ready)
+            return;
+        float distance = Vector3.Distance(PlayerView.Position(), position);
+        if (distance > 1100f)
+            return;
+        AudioClip clip = weapon == HuntWeapon.Sniper ? Instance.sniperShot : weapon == HuntWeapon.Shotgun ? Instance.shotgunShot : Instance.rifleShot;
+        GameObject go = new GameObject("DistantShot");
+        go.transform.position = position;
+        AudioSource src = go.AddComponent<AudioSource>();
+        src.clip = clip;
+        src.spatialBlend = 1f;
+        src.rolloffMode = AudioRolloffMode.Logarithmic;
+        src.minDistance = 12f;
+        src.maxDistance = 1100f;
+        src.dopplerLevel = 0f;
+        src.volume = 0.8f;
+        src.pitch = Random.Range(0.94f, 1.02f) * Mathf.Lerp(1f, 0.82f, Mathf.Clamp01(distance / 600f));
+        AudioLowPassFilter muffle = go.AddComponent<AudioLowPassFilter>();
+        muffle.cutoffFrequency = Mathf.Lerp(16000f, 1400f, Mathf.Clamp01(distance / 500f));
+        src.Play();
+        Object.Destroy(go, clip.length / Mathf.Max(0.5f, src.pitch) + 0.2f);
+    }
+
     public static void Reload(HuntWeapon weapon)
     {
         if (Instance == null || !Instance.ready)
@@ -209,7 +238,7 @@ public class GameAudio : MonoBehaviour
             {
                 stepTimer = interval;
                 float surface = PlayerMove.SurfaceNoise; // 0.75 grass, 1 dirt, 1.3 rock
-                float vol = (PlayerMove.IsSprinting ? 0.42f : PlayerMove.IsCrouching ? 0.12f : 0.26f) * Mathf.Clamp(surface, 0.6f, 1.4f);
+                float vol = (PlayerMove.IsSprinting ? 0.22f : PlayerMove.IsCrouching ? 0.06f : 0.14f) * Mathf.Clamp(surface, 0.6f, 1.4f);
                 player2D.pitch = Random.Range(0.9f, 1.1f) * (surface > 1.2f ? 1.25f : surface < 0.9f ? 0.85f : 1f);
                 player2D.PlayOneShot(steps[Random.Range(0, steps.Length)], vol);
                 player2D.pitch = 1f;
@@ -380,23 +409,38 @@ public class GameAudio : MonoBehaviour
         return Normalize(d, 0.8f);
     }
 
+    // A soft step, not a pop: a dull heel thud that swells in over a few milliseconds (an
+    // instant-on noise burst sounded like a small gunshot), a lighter toe roll just after,
+    // and a scatter of tiny crunches from grass and grit under the boot.
     static float[] Footstep(System.Random r)
     {
-        int n = (int)(Rate * 0.16f);
+        int n = (int)(Rate * 0.24f);
         float[] d = new float[n];
-        float lp = 0f, hp = 0f, prev = 0f;
+        float lp1 = 0f, lp2 = 0f, hp = 0f, prev = 0f, crunch = 0f;
+        float toeAt = 0.045f + (float)r.NextDouble() * 0.03f;
         for (int i = 0; i < n; i++)
         {
             float t = i / (float)Rate;
             float x = Noise(r);
-            lp += 0.12f * (x - lp);
-            hp = 0.9f * (hp + x - prev);
+            // Two gentle low-pass stages: a muffled thud with no sharp edge.
+            lp1 += 0.03f * (x - lp1);
+            lp2 += 0.05f * (lp1 - lp2);
+            hp = 0.85f * (hp + x - prev);
             prev = x;
-            float heel = lp * Mathf.Exp(-t * 35f) * 2f;
-            float brush = hp * Mathf.Exp(-t * 18f) * 0.25f; // grass and grit under the boot
-            d[i] = heel + brush;
+
+            float heelEnv = (1f - Mathf.Exp(-t * 260f)) * Mathf.Exp(-t * 30f);
+            float tt = t - toeAt;
+            float toeEnv = tt > 0f ? (1f - Mathf.Exp(-tt * 300f)) * Mathf.Exp(-tt * 40f) * 0.55f : 0f;
+
+            // Sparse grains for the crunch, quickly fading.
+            if (r.NextDouble() < 0.0025)
+                crunch += (float)(r.NextDouble() - 0.5) * 0.9f;
+            crunch *= 0.93f;
+            float grit = (crunch * 0.5f + hp * 0.04f) * Mathf.Exp(-t * 14f);
+
+            d[i] = (heelEnv + toeEnv) * lp2 * 6f + grit;
         }
-        return Normalize(d, 0.7f);
+        return Normalize(d, 0.45f);
     }
 
     static float[] Birdsong(System.Random r, int variant)

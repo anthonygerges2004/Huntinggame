@@ -343,7 +343,7 @@ public class Campfire : MonoBehaviour
         {
             if (Inventory.Instance == null || !Inventory.Instance.CookOneMeat())
             {
-                Notice("No raw meat to cook.");
+                Notice("No raw meat or fish to cook.");
                 return;
             }
 
@@ -367,11 +367,11 @@ public class Campfire : MonoBehaviour
 
             if (Inventory.Instance == null || !Inventory.Instance.CookOneMeat())
             {
-                Notice("No raw meat to cook.");
+                Notice("No raw meat or fish to cook.");
                 return;
             }
 
-            Notice("Meat cooked. Press Q to eat.");
+            Notice("Cooked. Press Q to eat.");
             return;
         }
 
@@ -381,9 +381,9 @@ public class Campfire : MonoBehaviour
         else if (result == CraftResult.TooFar)
             Notice("Stand near the fire to cook.");
         else if (result == CraftResult.Missing)
-            Notice("No raw meat to cook.");
+            Notice("No raw meat or fish to cook.");
         else
-            Notice("Meat cooked. Press Q to eat.");
+            Notice("Cooked. Press Q to eat.");
     }
 
     static void Notice(string text)
