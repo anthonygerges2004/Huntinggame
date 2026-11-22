@@ -136,7 +136,7 @@ public class Campfire : MonoBehaviour
         fireLight.intensity = 2.6f;
         CampfireFireEffects.Setup(fireInstance, fireLight, safeRadius);
         AddFuelFromWood(woodCost);
-        Notice("Campfire lit.");
+        Notice("Campfire lit. Aim at it and press L to pour a water bottle, or strike it with your axe.");
     }
 
     bool TryFeedFire()
@@ -187,6 +187,8 @@ public class Campfire : MonoBehaviour
                 log.transform.rotation = Quaternion.Slerp(player.rotation * Quaternion.Euler(0f, 0f, 75f), rest, t);
                 yield return null;
             }
+            if (!isLit || pile == null || fireInstance != pile)
+                yield break;
             if (Inventory.Instance == null || !Inventory.Instance.UseWood(woodCost))
             {
                 Notice("You need wood to feed the fire.");
@@ -306,6 +308,27 @@ public class Campfire : MonoBehaviour
     }
 
     public float FuelSecondsRemaining => fuelSeconds;
+
+    // The burning pile is walk-through, so hit-test the logs and lower flames directly.
+    public bool TryExtinguish(Ray ray, float reach, string notice)
+    {
+        if (!isLit || fireInstance == null) return false;
+        Bounds fire = new Bounds(fireInstance.transform.position + Vector3.up * 0.3f,
+            new Vector3(0.8f, 0.65f, 0.8f));
+        float distance = 0f;
+        if (!fire.Contains(ray.origin) && (!fire.IntersectRay(ray, out distance) || distance > reach))
+            return false;
+
+        Transform player = PlayerView.Body();
+        foreach (RaycastHit hit in Physics.RaycastAll(ray, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (player != null && hit.transform.IsChildOf(player)) continue;
+            if (!hit.transform.IsChildOf(fireInstance.transform)) return false;
+        }
+        SetLit(false);
+        Notice(notice);
+        return true;
+    }
 
     public Vector3 FireWorldPosition()
     {

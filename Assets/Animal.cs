@@ -983,18 +983,19 @@ public class Animal : MonoBehaviour
         if (playerCredit && kind == AnimalKind.Legendary && Trader.Instance != null)
             Trader.Instance.LegendaryTakenByPlayer();
 
+        HuntWeapon weapon = playerCredit && PlayerShotgun.Instance != null ? PlayerShotgun.Instance.Equipped : HuntWeapon.None;
+        HuntGoods goods = HuntGoods.FromAnimal(this, lastHitPlace, weapon, killDistance, hitsTaken);
         if (kind == AnimalKind.Bird)
         {
             FallenBird drop = gameObject.GetComponent<FallenBird>();
             if (drop == null)
                 drop = gameObject.AddComponent<FallenBird>();
-            drop.Begin(meatAmount, shotDirection);
+            drop.Begin(meatAmount, shotDirection, goods.MeatSource);
             return;
         }
 
         // The animal stays as a carcass: take it to the tanner whole, or skin it on the spot.
-        HuntWeapon weapon = playerCredit && PlayerShotgun.Instance != null ? PlayerShotgun.Instance.Equipped : HuntWeapon.None;
-        AnimalCarcass.Create(this, HuntGoods.FromAnimal(this, lastHitPlace, weapon, killDistance, hitsTaken));
+        AnimalCarcass.Create(this, goods);
         BeginDrop(shotDirection, place);
         if (playerCredit && Inventory.Instance != null)
             Inventory.Instance.ShowNotice(DownedLine() + "  Walk up to it: E takes the carcass, hold E skins it.");

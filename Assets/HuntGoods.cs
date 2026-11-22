@@ -29,6 +29,8 @@ public sealed class HuntGoods
     public AnimalTrophy.Coat coat;
     public string species = "DEER";
     public float weightKg = 70f;
+    public string shotPlace = "Body";
+    public MeatSource MeatSource => new MeatSource(weightKg, shotPlace);
     public int meat = 2;
     public PeltCondition condition = PeltCondition.Good;
     public Color fur = new Color(0.55f, 0.38f, 0.22f);
@@ -221,17 +223,18 @@ public sealed class HuntGoods
         g.meat = Mathf.Max(1, animal.meatAmount);
         g.killedAt = Time.time;
         g.species = HuntFeedback.SpeciesTitle(animal);
+        g.shotPlace = string.IsNullOrEmpty(place) ? "Body" : place;
         g.condition = ConditionFromShot(place, weapon, distance, hits);
+        g.weightKg = BaseWeightKg(animal);
 
         AnimalTrophy trophy = animal.GetComponent<AnimalTrophy>();
         if (trophy != null)
         {
             g.tier = trophy.tier;
             g.coat = trophy.coat;
-            g.weightKg = trophy.weightKg;
+            if (trophy.weightKg > 0f && !float.IsInfinity(trophy.weightKg))
+                g.weightKg = trophy.weightKg;
         }
-        else
-            g.weightKg = animal.kind == AnimalKind.Game ? QuarryProfile.Of(animal.quarry).weightKg : 70f;
 
         g.fur = FurColor(animal.kind, animal.quarry);
         g.stripes = animal.kind == AnimalKind.Legendary;
@@ -247,6 +250,21 @@ public sealed class HuntGoods
         }
 
         return g;
+    }
+
+    static float BaseWeightKg(Animal animal)
+    {
+        switch (animal.kind)
+        {
+            case AnimalKind.Large: return 320f;
+            case AnimalKind.Legendary: return 230f;
+            case AnimalKind.Game: return QuarryProfile.Of(animal.quarry).weightKg;
+            case AnimalKind.Bird:
+                // Birds have no trophy weight; use their visual size as a gameplay mass estimate.
+                float scale = FlyerProfile.Of(animal.flyer).scale;
+                return 0.35f * scale * scale * scale;
+            default: return 72f;
+        }
     }
 
     public static Color FurColor(AnimalKind kind, QuarryKind quarry)

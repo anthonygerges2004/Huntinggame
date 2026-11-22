@@ -810,6 +810,19 @@ public class PlayerShotgun : MonoBehaviour
         }
     }
 
+    public Vector3 ThirdPersonAnchor { get; private set; }
+
+    public void GetGripTargets(out Vector3 rightTarget, out Vector3 leftTarget)
+    {
+        rightTarget = handGun.TransformPoint(rightGripLocal);
+        leftTarget = leftGrip != null
+            ? leftGrip.position
+            : handGun.TransformPoint(new Vector3(0f, 0.03f, 0.28f));
+        if (reloading && active != null && active.id != HuntWeapon.Shotgun)
+            leftTarget = handGun.TransformPoint(new Vector3(0f, -0.09f - 0.22f * GunReloadVisual.Removal01(Reload01),
+                active.id == HuntWeapon.Pistol ? -0.025f : 0.12f));
+    }
+
     void PoseInHand()
     {
         if (handGun == null)
@@ -819,7 +832,7 @@ public class PlayerShotgun : MonoBehaviour
         if (hold == null)
             return;
 
-        hold.AttachToShoulder(handGun, active != null ? active.scale : 1f);
+        if (handGun.parent != transform) handGun.SetParent(transform, true);
 
         Vector3 up = transform.up;
         Vector3 right = transform.right;
@@ -855,8 +868,9 @@ public class PlayerShotgun : MonoBehaviour
         rot *= Quaternion.Euler(-12f * reloadPose, -15f * reloadPose, -30f * reloadPose);
 
         Transform shoulder = hold.ShoulderAnchor();
-        Vector3 pocket = shoulder.position + right * 0.07f - up * 0.03f;
-        Vector3 lowButt = pocket + fwd * 0.08f - up * 0.05f + right * 0.02f;
+        ThirdPersonAnchor = hold.RightArm != null ? hold.RightArm.position : shoulder.position;
+        Vector3 pocket = ThirdPersonAnchor - right * 0.055f - up * 0.055f;
+        Vector3 lowButt = pocket + fwd * 0.045f - up * 0.075f;
         Vector3 aimButt = pocket + aim * 0.02f + up * 0.015f;
         Vector3 butt = Vector3.Lerp(lowButt, aimButt, mount);
         butt = Vector3.Lerp(pocket - up * 0.42f + right * 0.12f, butt, place);
@@ -868,13 +882,7 @@ public class PlayerShotgun : MonoBehaviour
         handGun.SetPositionAndRotation(butt - rot * (active != null ? active.stock : Vector3.zero), rot);
         WeaponHold.SetWorldScale(handGun, active != null ? active.scale : 1f);
 
-        Vector3 rightHandTarget = handGun.TransformPoint(rightGripLocal);
-        Vector3 leftHandTarget = leftGrip != null
-            ? leftGrip.position
-            : handGun.TransformPoint(new Vector3(0f, 0.03f, 0.28f));
-        if (reloading && active != null && active.id != HuntWeapon.Shotgun)
-            leftHandTarget = handGun.TransformPoint(new Vector3(0f, -0.09f - 0.22f * GunReloadVisual.Removal01(Reload01),
-                active.id == HuntWeapon.Pistol ? -0.025f : 0.12f));
+        GetGripTargets(out Vector3 rightHandTarget, out Vector3 leftHandTarget);
         hold.HandsOnWeapon(rightHandTarget, leftHandTarget, barrel);
     }
 

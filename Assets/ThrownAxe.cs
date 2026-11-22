@@ -11,7 +11,7 @@ public class ThrownAxe : MonoBehaviour
 
     public void Launch(Vector3 velocity, Vector3 spin)
     {
-        AddCollider();
+        BoxCollider flightCollider = AddCollider();
 
         body = gameObject.AddComponent<Rigidbody>();
         body.mass = 1.5f;
@@ -21,10 +21,10 @@ public class ThrownAxe : MonoBehaviour
         body.maxAngularVelocity = Mathf.Max(7f, spin.magnitude);
         body.angularVelocity = spin;
 
-        IgnorePlayer();
+        IgnorePlayer(flightCollider);
     }
 
-    void AddCollider()
+    BoxCollider AddCollider()
     {
         Collider[] existing = GetComponentsInChildren<Collider>(true);
         for (int i = 0; i < existing.Length; i++)
@@ -68,16 +68,14 @@ public class ThrownAxe : MonoBehaviour
             box.center = local.center;
             box.size = Vector3.Max(local.size, Vector3.one * 0.05f);
         }
+        return box;
     }
 
-    void IgnorePlayer()
+    void IgnorePlayer(BoxCollider mine)
     {
         if (PlayerHealth.Instance == null)
             return;
 
-        Collider mine = GetComponent<BoxCollider>();
-        if (mine == null)
-            return;
 
         Collider[] player = PlayerHealth.Instance.GetComponentsInChildren<Collider>(true);
         for (int i = 0; i < player.Length; i++)

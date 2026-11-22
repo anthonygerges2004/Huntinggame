@@ -31,6 +31,7 @@ public partial class Inventory : MonoBehaviour
         public ItemKind kind;
         public int count;
         public HuntGoods goods; // carcasses and pelts: the one animal this slot holds
+        public MeatSource meatSource; // raw/cooked cuts keep their animal's size and shot placement
     }
 
     public static Inventory Instance;
@@ -244,12 +245,12 @@ public partial class Inventory : MonoBehaviour
     }
 
     // Return the accepted count so world pickups keep anything that does not fit.
-    public int CollectItem(string itemId, int amount)
+    public int CollectItem(string itemId, int amount, MeatSource source = default)
     {
         if (amount <= 0 || !System.Enum.TryParse(itemId, out ItemKind kind) ||
             !System.Enum.IsDefined(typeof(ItemKind), kind) || kind == ItemKind.None)
             return 0;
-        int added = AddItem(kind, amount);
+        int added = AddItem(kind, amount, source);
         if (kind == ItemKind.RawMeat && added > 0)
             spoilTimer = meatSpoilSeconds;
         return added;
@@ -289,11 +290,15 @@ public partial class Inventory : MonoBehaviour
         if (meat <= 0)
             return false;
 
+        int rawSlot = FirstMeatSlot(false);
+        if (rawSlot < 0)
+            return false;
+        MeatSource source = slots[rawSlot].meatSource;
         Slot[] before = (Slot[])slots.Clone();
         if (RemoveItem(ItemKind.RawMeat, 1) != 1)
             return false;
 
-        if (AddItem(ItemKind.CookedMeat, 1) != 1)
+        if (AddItem(ItemKind.CookedMeat, 1, source) != 1)
         {
             slots = before;
             RecalculatePublicCounts();
@@ -305,13 +310,18 @@ public partial class Inventory : MonoBehaviour
 
     public bool EatCookedMeat()
     {
+        return EatCookedMeatAt(FirstMeatSlot(true));
+    }
+
+    bool EatCookedMeatAt(int index)
+    {
         if (cookedMeat <= 0)
             return false;
 
         if (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead)
             return false;
 
-        if (RemoveItem(ItemKind.CookedMeat, 1) != 1)
+        if (!RemoveOneFromSlot(index, ItemKind.CookedMeat))
             return false;
 
         if (SurvivalStats.Current != null)
@@ -372,10 +382,12 @@ public partial class Inventory : MonoBehaviour
     {
         if (price <= 0)
             return false;
+        if (FirstMeatSlot(true) >= 0)
+            return TryTradeMeatForWood(true, price, out _);
+        if (FirstMeatSlot(false) >= 0)
+            return TryTradeMeatForWood(false, price, out _);
         Slot[] before = (Slot[])slots.Clone();
-        bool removed = RemoveOneSellableMeat();
-        if (!removed && spoiledMeat >= 2)
-            removed = RemoveSpoiledMeat(2);
+        bool removed = spoiledMeat >= 2 && RemoveSpoiledMeat(2);
         if (removed && AddItem(ItemKind.Wood, price) == price)
             return true;
         slots = before;
@@ -383,11 +395,84 @@ public partial class Inventory : MonoBehaviour
         return false;
     }
 
-    int AddItem(ItemKind kind, int amount)
+    static bool IsPricedMeat(ItemKind kind) => kind == ItemKind.RawMeat || kind == ItemKind.CookedMeat;
+
+    static bool CanStack(Slot a, Slot b) => a.kind == b.kind &&
+        (!IsPricedMeat(a.kind) || a.meatSource.Equals(b.meatSource));
+
+    int FirstMeatSlot(bool cooked)
+    {
+        ItemKind kind = cooked ? ItemKind.CookedMeat : ItemKind.RawMeat;
+        for (int i = 0; i < slots.Length; i++)
+            if (slots[i].kind == kind && slots[i].count > 0)
+                return i;
+        return -1;
+    }
+
+    bool RemoveOneFromSlot(int index, ItemKind kind)
+    {
+        if (index < 0 || index >= slots.Length || slots[index].kind != kind || slots[index].count <= 0)
+            return false;
+        slots[index].count--;
+        if (slots[index].count <= 0)
+            slots[index] = default;
+        RecalculatePublicCounts();
+        return true;
+    }
+
+    /// <summary>Exact coin offer for the next cut consumed by the meat market; zero means none.</summary>
+    public int MeatSalePrice(bool cooked)
+    {
+        int index = FirstMeatSlot(cooked);
+        return index < 0 ? 0 : MeatPriceFuzzy.Price(slots[index].meatSource, cooked);
+    }
+
+    public bool TrySellMeatForCoins(bool cooked, out int earned)
+    {
+        earned = MeatSalePrice(cooked);
+        if (earned <= 0)
+            return false;
+        RemoveItem(cooked ? ItemKind.CookedMeat : ItemKind.RawMeat, 1);
+        AddCoins(earned);
+        return true;
+    }
+
+    public int MeatTradePrice(bool cooked, int baseWood)
+    {
+        int index = FirstMeatSlot(cooked);
+        if (index < 0 || baseWood <= 0)
+            return 0;
+        MeatSource source = slots[index].meatSource;
+        float multiplier = source.IsKnown
+            ? MeatPriceFuzzy.Multiplier(source.weightKg, MeatPriceFuzzy.DamageFor(source.shotPlace)) : 1f;
+        return Mathf.Max(1, Mathf.RoundToInt(baseWood * multiplier));
+    }
+
+    /// <summary>Roll back both the cut and its appraisal when the wood cannot fit.</summary>
+    public bool TryTradeMeatForWood(bool cooked, int baseWood, out int earned)
+    {
+        earned = MeatTradePrice(cooked, baseWood);
+        if (earned <= 0)
+            return false;
+        Slot[] before = (Slot[])slots.Clone();
+        RemoveItem(cooked ? ItemKind.CookedMeat : ItemKind.RawMeat, 1);
+        if (AddItem(ItemKind.Wood, earned) == earned)
+            return true;
+        slots = before;
+        RecalculatePublicCounts();
+        earned = 0;
+        return false;
+    }
+
+    int AddItem(ItemKind kind, int amount, MeatSource source = default)
     {
         int remaining = Mathf.Max(0, amount);
         if (remaining <= 0 || kind == ItemKind.None)
             return 0;
+
+        if (!IsPricedMeat(kind) || !source.IsKnown)
+            source = default;
+        Slot incoming = new Slot { kind = kind, meatSource = source };
 
         int cap = IsGear(kind) ? 1 : maxStackSize;
         if (IsGear(kind))
@@ -401,7 +486,7 @@ public partial class Inventory : MonoBehaviour
 
         for (int i = 0; i < slots.Length && remaining > 0; i++)
         {
-            if (slots[i].kind != kind || slots[i].count >= cap)
+            if (slots[i].count <= 0 || !CanStack(slots[i], incoming) || slots[i].count >= cap)
                 continue;
 
             int add = Mathf.Min(cap - slots[i].count, remaining);
@@ -415,8 +500,7 @@ public partial class Inventory : MonoBehaviour
                 continue;
 
             int add = Mathf.Min(cap, remaining);
-            slots[i].kind = kind;
-            slots[i].count = add;
+            slots[i] = new Slot { kind = kind, count = add, meatSource = source };
             remaining -= add;
         }
 
@@ -440,8 +524,7 @@ public partial class Inventory : MonoBehaviour
             need -= take;
             if (slots[i].count <= 0)
             {
-                slots[i].kind = ItemKind.None;
-                slots[i].count = 0;
+                slots[i] = default;
             }
         }
 
@@ -449,14 +532,14 @@ public partial class Inventory : MonoBehaviour
         return amount - need;
     }
 
-    int GetSpaceFor(ItemKind kind)
+    int GetSpaceFor(ItemKind kind, MeatSource source = default)
     {
         int total = 0;
         for (int i = 0; i < slots.Length; i++)
         {
             if (slots[i].count <= 0)
                 total += maxStackSize;
-            else if (slots[i].kind == kind)
+            else if (CanStack(slots[i], new Slot { kind = kind, meatSource = source }))
                 total += maxStackSize - slots[i].count;
         }
         return total;
@@ -562,7 +645,7 @@ public partial class Inventory : MonoBehaviour
         }
 
         int stackCap = IsSingle(targetSlot.kind) ? 1 : maxStackSize;
-        if (targetSlot.kind == draggedSlot.kind && targetSlot.count < stackCap)
+        if (CanStack(targetSlot, draggedSlot) && targetSlot.count < stackCap)
         {
             int move = Mathf.Min(stackCap - targetSlot.count, draggedSlot.count);
             targetSlot.count += move;
@@ -599,7 +682,7 @@ public partial class Inventory : MonoBehaviour
             return;
         }
 
-        DropItemToWorld(draggedSlot.kind, draggedSlot.count);
+        DropItemToWorld(draggedSlot.kind, draggedSlot.count, draggedSlot.meatSource);
         ShowNotice("Dropped " + draggedSlot.count + " " + ItemShortName(draggedSlot.kind));
         ClearDrag();
         RecalculatePublicCounts();
@@ -848,17 +931,17 @@ public partial class Inventory : MonoBehaviour
         return AddItem(ItemKind.Wood, amount);
     }
 
-    public int GiveRawMeat(int amount)
+    public int GiveRawMeat(int amount, MeatSource source = default)
     {
-        int added = AddItem(ItemKind.RawMeat, amount);
+        int added = AddItem(ItemKind.RawMeat, amount, source);
         if (added > 0)
             spoilTimer = meatSpoilSeconds;
         return added;
     }
 
-    public int GiveCooked(int amount)
+    public int GiveCooked(int amount, MeatSource source = default)
     {
-        return AddItem(ItemKind.CookedMeat, amount);
+        return AddItem(ItemKind.CookedMeat, amount, source);
     }
 
     public int GiveBait(int amount)
@@ -951,7 +1034,7 @@ public partial class Inventory : MonoBehaviour
         }
     }
 
-    void DropItemToWorld(ItemKind kind, int amount)
+    void DropItemToWorld(ItemKind kind, int amount, MeatSource source = default)
     {
         if (amount <= 0 || kind == ItemKind.None)
             return;
@@ -963,11 +1046,11 @@ public partial class Inventory : MonoBehaviour
         origin = WorldGround.Sit(origin);
 
         if (kind == ItemKind.RawMeat)
-            MeatPickup.Spawn(origin, amount);
+            MeatPickup.Spawn(origin, amount, source);
         else if (kind == ItemKind.SpoiledMeat)
             MeatBait.Place(origin, amount);
         else
-            InventoryWorldDrop.Spawn(origin, kind.ToString(), amount);
+            InventoryWorldDrop.Spawn(origin, kind.ToString(), amount, source);
     }
 
     public float SpoilSecondsLeft()

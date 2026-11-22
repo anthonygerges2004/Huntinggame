@@ -6,6 +6,7 @@ public class HandAxeGrip : MonoBehaviour
 {
     public static HandAxeGrip Instance { get; private set; }
     public Vector3 GripLocalPoint => primaryGripLocal;
+    public Vector3 SupportGripWorldPoint => transform.TransformPoint(supportGripLocal);
     public Vector3 BladeWorldPoint => transform.TransformPoint(bladeLocal);
 
     Vector3 primaryGripLocal = new Vector3(0f, -0.14f, -0.028f);
@@ -54,13 +55,43 @@ public class HandAxeGrip : MonoBehaviour
             }
             else { index = middle = little = null; }
         }
+        bool holding = Inventory.AxeInHand && AxeSwing.HasAxe && !PlayerShotgun.IsEquipped &&
+            !RideableHorse.IsRiding && !PlayerBodyAnimation.IsLightingFire &&
+            !InventoryWorldDrop.CollectingWood && !CarcassBackCarry.IsHandling;
+        float elapsed = PlayerBodyAnimation.ThrowTime;
+        if (visibleAnimator != null && playerRoot != null && (holding || elapsed >= 0f))
+            AlignCarryingWrist(hand);
         PlaceOnHand(hand, index, middle, little);
-        if (visibleAnimator != null && playerRoot != null)
+        if (holding && visibleAnimator != null && playerRoot != null)
         {
-            Vector3 pose = PlayerBodyAnimation.CurrentChopPose;
-            float weight = Mathf.Clamp01(pose.x * (1f - pose.z));
+            float weight = elapsed < 0f ? 1f : 1f - Mathf.SmoothStep(0f, 1f, elapsed / (PlayerBodyAnimation.ThrowCock * 0.55f));
             support.Apply(visibleAnimator, transform, playerRoot, supportGripLocal, weight);
         }
+    }
+
+    void AlignCarryingWrist(Transform hand)
+    {
+        float elapsed = PlayerBodyAnimation.ThrowTime;
+        Vector3 chop = PlayerBodyAnimation.CurrentChopPose;
+        if (!TryPalmFrame(hand, index, middle, little, out _, out Quaternion palm)) return;
+
+        // Calibrate the visible wrist against its knuckles so the shaft stays inside the fist.
+        // Positive pitch tips the axe head forward; negative pitch clears the throwing shoulder.
+        float pitch = 12f;
+        float roll = 55f; // Carry the head diagonally across the body, within the left arm's reach.
+        float weight = 1f - chop.x * (1f - chop.z);
+        if (elapsed >= 0f)
+        {
+            float driveStart = PlayerBodyAnimation.ThrowCock + PlayerBodyAnimation.ThrowHold;
+            float windup = Mathf.SmoothStep(0f, 1f, elapsed / PlayerBodyAnimation.ThrowCock);
+            float drive = Mathf.SmoothStep(0f, 1f, (elapsed - driveStart) / PlayerBodyAnimation.ThrowSnap);
+            pitch = Mathf.Lerp(Mathf.Lerp(pitch, -68f, windup), 65f, drive);
+            roll = Mathf.Lerp(roll, -8f, windup);
+            weight = 1f - Mathf.SmoothStep(0f, 1f,
+                (elapsed - driveStart - PlayerBodyAnimation.ThrowSnap) / PlayerBodyAnimation.ThrowRecover);
+        }
+        Quaternion target = playerRoot.rotation * Quaternion.Euler(pitch, 0f, roll);
+        hand.rotation = Quaternion.Slerp(Quaternion.identity, target * Quaternion.Inverse(palm), weight) * hand.rotation;
     }
 
     public static bool TryPalmFrame(Transform hand, Transform index, Transform middle, Transform little,

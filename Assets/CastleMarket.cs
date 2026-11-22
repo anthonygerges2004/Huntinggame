@@ -418,26 +418,22 @@ public class CastleShop : MonoBehaviour
         else if (Keyboard.current.digit2Key.wasPressedThisFrame)
             BuyMeat(true, 5);
         else if (Keyboard.current.digit3Key.wasPressedThisFrame)
-            SellMeat(false, RawMeatPrice);
+            SellMeat(false);
         else if (Keyboard.current.digit4Key.wasPressedThisFrame)
-            SellMeat(true, CookedMeatPrice);
+            SellMeat(true);
     }
 
-    const int RawMeatPrice = 4;
-    const int CookedMeatPrice = 7;
-
-    void SellMeat(bool cooked, int coins)
+    void SellMeat(bool cooked)
     {
         Inventory inv = Inventory.Instance;
         if (inv == null)
             return;
-        if (!(cooked ? inv.SpendCooked(1) : inv.SpendRaw(1)))
+        if (!inv.TrySellMeatForCoins(cooked, out int coins))
         {
             Notice(cooked ? "No cooked meat to sell." : "No raw meat to sell.");
             return;
         }
 
-        inv.AddCoins(coins);
         Notice("Sold " + (cooked ? "cooked" : "raw") + " meat for " + coins + " coins.");
     }
 
@@ -767,32 +763,19 @@ public class CastleShop : MonoBehaviour
         Inventory inv = Inventory.Instance;
         if (inv == null)
             return;
-        if (inv.SpaceForWood() < woodAmount)
-        {
-            Notice("Make room for the wood.");
-            return;
-        }
-
-        bool paid = cooked ? inv.cookedMeat >= 1 && inv.SpendCooked(1) : inv.meat >= 1 && inv.SpendRaw(1);
-        if (!paid)
+        if (inv.MeatTradePrice(cooked, woodAmount) <= 0)
         {
             Notice(cooked ? "Bring cooked meat to trade." : "Bring raw meat to trade.");
             return;
         }
 
-        int got = inv.GiveWood(woodAmount);
-        if (got < woodAmount)
+        if (!inv.TryTradeMeatForWood(cooked, woodAmount, out int earned))
         {
-            inv.UseWood(got);
-            if (cooked)
-                inv.GiveCooked(1);
-            else
-                inv.GiveRawMeat(1);
             Notice("Make room for the wood.");
             return;
         }
 
-        Notice("Traded meat for " + woodAmount + " wood.");
+        Notice("Traded meat for " + earned + " wood.");
     }
 
     void BuyMeat(bool cooked, int cost)
@@ -892,8 +875,8 @@ public class CastleShop : MonoBehaviour
         {
             return new[]
             {
-                "1  Trade 1 raw meat for 3 wood",
-                "2  Trade 1 cooked meat for 5 wood",
+                MeatOfferLine(1, false, 3),
+                MeatOfferLine(2, true, 5),
                 "3  Buy and place a wooden table   6 wood"
             };
         }
@@ -904,8 +887,9 @@ public class CastleShop : MonoBehaviour
             {
                 "1  Raw meat   3 wood",
                 "2  Cooked meat   5 wood",
-                "3  Sell 1 raw meat   +" + RawMeatPrice + " coins",
-                "4  Sell 1 cooked meat   +" + CookedMeatPrice + " coins"
+                MeatOfferLine(3, false),
+                MeatOfferLine(4, true),
+                "Larger animals and cleaner shots pay more"
             };
         }
 
@@ -913,6 +897,14 @@ public class CastleShop : MonoBehaviour
             return TannerLines();
 
         return new[] { "Press C to cook the raw meat you are carrying" };
+    }
+
+    static string MeatOfferLine(int key, bool cooked, int woodBase = 0)
+    {
+        Inventory inv = Inventory.Instance;
+        int quote = inv == null ? 0 : woodBase > 0 ? inv.MeatTradePrice(cooked, woodBase) : inv.MeatSalePrice(cooked);
+        string label = key + (woodBase > 0 ? "  Trade 1 " : "  Sell 1 ") + (cooked ? "cooked" : "raw") + " meat";
+        return label + "   " + (quote > 0 ? "+" + quote + (woodBase > 0 ? " wood" : " coins") : "none in bag");
     }
 
     string GearLine()

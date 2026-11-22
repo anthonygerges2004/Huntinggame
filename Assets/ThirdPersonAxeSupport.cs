@@ -107,10 +107,9 @@ public sealed class ThirdPersonAxeSupport
         // index-to-pinky anatomical frame compared with the right hand.
         Vector3 palmNormal = -Vector3.Cross(finger, across).normalized;
         anatomicalFrame = Quaternion.LookRotation(finger, across);
-        palmOffset = (hand.InverseTransformPoint(index.position) + hand.InverseTransformPoint(pinky.position)) * 0.5f
-            - finger * 0.015f + palmNormal * 0.015f;
-
         Vector3 palmWorld = hand.TransformDirection(palmNormal);
+        Vector3 knuckles = (index.position + middle.position + pinky.position) / 3f;
+        palmOffset = hand.InverseTransformPoint(Vector3.Lerp(hand.position, knuckles, 0.85f) + palmWorld * 0.015f);
         for (int i = 0; i < fingers.Length; i++)
         {
             Transform bone = animator.GetBoneTransform(FingerIds[i]);

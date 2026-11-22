@@ -19,15 +19,11 @@ namespace HuntingGame.Senses
         Transform player;
         RaycastHit[] sightHits;
         float interval;
-        float sightRange = 32f;
+        float sightRange = 70f;
         float sightDegrees = 80f;
         float hearWalk = 8f;
         float smellRange = 26f;
         float smellDegrees = 70f;
-        float sightSqr;
-        float sprintSqr;
-        float walkSqr;
-        float crouchSqr;
         float smellSqr;
         float reducedScaleSqr;
         float minDot;
@@ -71,10 +67,6 @@ namespace HuntingGame.Senses
             hearWalk = settings.walkHearRange;
             smellRange = settings.smellRange < 0f ? 0f : settings.smellRange;
             smellDegrees = settings.smellDegrees < 10f ? 10f : settings.smellDegrees;
-            sightSqr = sightRange * sightRange;
-            sprintSqr = settings.sprintHearRange * settings.sprintHearRange;
-            walkSqr = hearWalk * hearWalk;
-            crouchSqr = settings.crouchHearRange * settings.crouchHearRange;
             smellSqr = smellRange * smellRange;
             minDot = Mathf.Cos(sightDegrees * 0.5f * Mathf.Deg2Rad);
             smellDot = Mathf.Cos(smellDegrees * 0.5f * Mathf.Deg2Rad);
@@ -115,25 +107,17 @@ namespace HuntingGame.Senses
             TickMarker.Begin();
             float caution = WildlifeDirector.Caution;
             float scaleSqr = (band == AnimalAiBand.Reduced ? reducedScaleSqr : 1f) * caution * caution;
-            if (animal.kind == AnimalKind.Deer)
-                TickDeer(scaleSqr);
-            else
-            {
-                Smell(scaleSqr);
-                SmellOldTrail(scaleSqr);
-                HearFootsteps(scaleSqr);
-                LookForPlayer(scaleSqr);
-            }
-
+            SamplePlayer(scaleSqr);
             TickMarker.End();
         }
 
         int deerReaction;
         float deerAlarm;
+        Vector3 lastCuePosition;
         float lastDeerSense = -1f;
         float trailWatchUntil;
 
-        void TickDeer(float scaleSqr)
+        void SamplePlayer(float scaleSqr)
         {
             if (settings == null)
                 return;
@@ -145,8 +129,8 @@ namespace HuntingGame.Senses
                 : 1f;
 
             Vector3 toPlayer = player.position - body.position;
-            toPlayer.y = 0f;
             float distance = toPlayer.magnitude;
+            toPlayer.y = 0f;
 
             float hearRange = 0f;
             float noise = 0f;
@@ -181,13 +165,13 @@ namespace HuntingGame.Senses
                 blocked = false;
                 viewClear = 1f;
             }
-            else if (distance <= sightRange * scale * 1.05f && toPlayer.sqrMagnitude > 0.0001f)
+            else if (distance <= sightRange && toPlayer.sqrMagnitude > 0.0001f)
             {
                 Vector3 forward = body.forward;
                 forward.y = 0f;
                 if (forward.sqrMagnitude > 0.0001f)
-                    viewDot = Vector3.Dot(forward.normalized, toPlayer / distance);
-                viewClear = BodyVisible();
+                    viewDot = Vector3.Dot(forward.normalized, toPlayer.normalized);
+                if (viewDot > minDot) viewClear = BodyVisible();
                 blocked = viewClear <= 0.001f;
             }
 
@@ -196,8 +180,8 @@ namespace HuntingGame.Senses
                 distance = distance,
                 smellRange = smellRange * carry * scale,
                 hearRange = hearRange,
-                sightRange = sightRange * scale,
-                windAlignment = 0f,
+                sightRange = sightRange,
+                windAlignment = -1f,
                 viewDot = viewDot,
                 viewEdgeDot = minDot,
                 viewBlocked = blocked,
@@ -210,10 +194,17 @@ namespace HuntingGame.Senses
             {
                 Vector3 towardDeer = body.position - player.position;
                 towardDeer.y = 0f;
-                sample.windAlignment = Vector3.Dot(towardDeer.normalized, wind);
+                float alignment = Vector3.Dot(towardDeer.normalized, wind);
+                sample.windAlignment = Mathf.Lerp(-0.25f, 1f, Mathf.InverseLerp(smellDot - 0.35f, 1f, alignment));
             }
 
             float threat = DeerThreatFuzzy.Evaluate(sample);
+            if (animal.kind != AnimalKind.Deer)
+            {
+                Threat = threat;
+                if (threat >= AlertOn) animal.NoticeThreat(player.position);
+                return;
+            }
             Vector3 point = player.position;
             // An old trail only matters when the hunter himself is not the stronger cue.
             // Otherwise the deer would stare at a footprint while you were the real threat.
@@ -235,8 +226,8 @@ namespace HuntingGame.Senses
             else
                 deerAlarm = sensed;
 
-            Threat = sensed;
-            ApplyDeerReaction(deerAlarm, point);
+            if (sensed >= AlertOff) lastCuePosition = point;
+            ApplyDeerReaction(deerAlarm, lastCuePosition);
         }
 
         void ApplyDeerReaction(float threat, Vector3 point)
@@ -292,7 +283,7 @@ namespace HuntingGame.Senses
             scent = body.position;
             if (smellSqr <= 0f || PlayerScentTrail.Instance == null || wind.sqrMagnitude < 0.0001f)
                 return false;
-            if (animal.Fleeing)
+            if (animal.Fleeing || Time.time < nextTrailSmell)
                 return false;
 
             float carry = WindSystem.Current != null
@@ -321,9 +312,10 @@ namespace HuntingGame.Senses
         float BodyVisible()
         {
             Vector3 origin = body.position + Vector3.up * 1.2f;
-            float head = LineOpen(origin, player.position + Vector3.up * 1.6f);
-            float chest = LineOpen(origin, player.position + Vector3.up * 1.05f);
-            float hips = LineOpen(origin, player.position + Vector3.up * 0.45f);
+            float stance = PlayerMove.IsCrouching ? 0.65f : 1f;
+            float head = LineOpen(origin, player.position + Vector3.up * (1.6f * stance));
+            float chest = LineOpen(origin, player.position + Vector3.up * (1.05f * stance));
+            float hips = LineOpen(origin, player.position + Vector3.up * (0.45f * stance));
             return head * 0.5f + chest * 0.35f + hips * 0.15f;
         }
 
@@ -335,16 +327,11 @@ namespace HuntingGame.Senses
                 return 1f;
 
             direction /= distance;
-            Vector3 start = origin + direction * 0.8f;
-            float range = distance - 0.8f;
-            if (range < 0.2f)
-                return 1f;
-
             int hitCount = Physics.RaycastNonAlloc(
-                start,
+                origin,
                 direction,
                 sightHits,
-                range,
+                distance,
                 blocks,
                 QueryTriggerInteraction.Ignore);
             if (hitCount == sightHits.Length) return 0f;
@@ -366,146 +353,6 @@ namespace HuntingGame.Senses
             if (nearestHit == null)
                 return 1f;
             return nearestHit == player || nearestHit.IsChildOf(player) ? 1f : 0f;
-        }
-
-        void Smell(float scaleSqr)
-        {
-            if (smellSqr <= 0f)
-                return;
-
-            Vector3 wind = WindSystem.Current != null ? WindSystem.Current.Direction : Vector3.forward;
-            wind.y = 0f;
-            if (wind.sqrMagnitude < 0.0001f)
-                return;
-            wind.Normalize();
-
-            float carry = WindSystem.Current != null
-                ? Mathf.Lerp(0.55f, 1.25f, Mathf.Clamp01(WindSystem.Current.Strength))
-                : 1f;
-            float limit = smellSqr * carry * carry * scaleSqr;
-
-            Vector3 toAnimal = body.position - player.position;
-            toAnimal.y = 0f;
-            float distanceSqr = toAnimal.sqrMagnitude;
-            if (distanceSqr > limit || distanceSqr < 0.25f)
-                return;
-
-            float distance = Mathf.Sqrt(distanceSqr);
-            if (Vector3.Dot(toAnimal / distance, wind) < smellDot)
-                return;
-
-            animal.NoticeThreat(player.position);
-        }
-
-        void SmellOldTrail(float scaleSqr)
-        {
-            if (smellSqr <= 0f || PlayerScentTrail.Instance == null)
-                return;
-            if (animal.kind != AnimalKind.Deer)
-                return;
-            if (animal.Fleeing || Time.time < nextTrailSmell)
-                return;
-
-            Vector3 wind = WindSystem.Current != null ? WindSystem.Current.Direction : Vector3.forward;
-            wind.y = 0f;
-            if (wind.sqrMagnitude < 0.0001f)
-                return;
-            wind.Normalize();
-
-            float carry = WindSystem.Current != null
-                ? Mathf.Lerp(0.55f, 1.25f, Mathf.Clamp01(WindSystem.Current.Strength))
-                : 1f;
-            float range = Mathf.Sqrt(smellSqr * carry * carry * scaleSqr);
-
-            if (!PlayerScentTrail.TryFindInvestigationPoint(
-                    body.position, wind, smellDot, range * 0.65f, 50f, 110f, out Vector3 scent))
-                return;
-
-            nextTrailSmell = Time.time + 8f;
-            animal.NoticeThreat(scent);
-        }
-
-        void HearFootsteps(float scaleSqr)
-        {
-            float limit = 0f;
-            if (PlayerMove.IsSprinting)
-                limit = sprintSqr;
-            else if (PlayerMove.IsCrouching && PlayerMove.IsMoving)
-                limit = crouchSqr;
-            else if (PlayerMove.IsMoving)
-                limit = walkSqr;
-
-            if (limit <= 0f)
-                return;
-
-            float surface = PlayerMove.SurfaceNoise;
-            if (surface < 0.05f)
-                surface = 0.05f;
-            limit *= surface * surface * scaleSqr;
-
-            Vector3 offset = body.position - player.position;
-            offset.y = 0f;
-            if (offset.sqrMagnitude <= limit)
-                animal.NoticeThreat(player.position);
-        }
-
-        void LookForPlayer(float scaleSqr)
-        {
-            Vector3 toPlayer = player.position - body.position;
-            toPlayer.y = 0f;
-            float distanceSqr = toPlayer.sqrMagnitude;
-            if (distanceSqr > sightSqr * scaleSqr || distanceSqr < 0.25f)
-                return;
-
-            Vector3 forward = body.forward;
-            forward.y = 0f;
-            float forwardSqr = forward.sqrMagnitude;
-            if (forwardSqr < 0.0001f)
-                return;
-
-            float dot = Vector3.Dot(forward / Mathf.Sqrt(forwardSqr), toPlayer / Mathf.Sqrt(distanceSqr));
-            if (dot < minDot)
-                return;
-
-            Vector3 direction = player.position + Vector3.up * 1.1f - (body.position + Vector3.up * 1.2f);
-            float distance = direction.magnitude;
-            if (distance < 0.5f)
-            {
-                animal.NoticeThreat(player.position);
-                return;
-            }
-
-            direction /= distance;
-            // Start outside the animal's own capsule so the ray is not blocked by itself.
-            Vector3 origin = body.position + Vector3.up * 1.2f + direction * 0.8f;
-            float range = distance - 0.8f;
-            if (range < 0.2f)
-            {
-                animal.NoticeThreat(player.position);
-                return;
-            }
-
-            int hitCount = Physics.RaycastNonAlloc(
-                origin,
-                direction,
-                sightHits,
-                range,
-                blocks,
-                QueryTriggerInteraction.Ignore);
-
-            if (hitCount == sightHits.Length) return;
-            float blockerDistance = float.PositiveInfinity;
-            float playerDistance = range;
-            for (int i = 0; i < hitCount; i++)
-            {
-                Transform hit = sightHits[i].transform;
-                if (hit == body || hit.IsChildOf(body)) continue;
-                if (hit == player || hit.IsChildOf(player))
-                    playerDistance = Mathf.Min(playerDistance, sightHits[i].distance);
-                else blockerDistance = Mathf.Min(blockerDistance, sightHits[i].distance);
-            }
-            if (blockerDistance >= playerDistance)
-                animal.NoticeThreat(player.position);
         }
 
         void OnDrawGizmosSelected()

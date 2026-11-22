@@ -1,0 +1,327 @@
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+public class PlayerCharacterAnimationTests
+{
+    [Test]
+    public void ForwardLocomotion_UsesPhysicalSpeedWithoutFastWalkPlayback()
+    {
+        var idle = SurvivalistBody.EvaluateMotion(0f, 0f, true, 0f, false);
+        var walking = SurvivalistBody.EvaluateMotion(PlayerMove.WalkSpeed, 0f, true, 0f, false);
+        var running = SurvivalistBody.EvaluateMotion(PlayerMove.RunSpeed, 0f, true, 0f, false);
+        Assert.AreEqual(0f, idle.speed);
+        Assert.AreEqual(1f, idle.playback);
+        Assert.AreEqual(2f, walking.speed);
+        Assert.AreEqual(1f, walking.playback);
+        Assert.AreEqual(6f, running.speed);
+        Assert.AreEqual(1f, running.playback, 0.00001f);
+        Assert.AreEqual(8.5f / 6f, SurvivalistBody.EvaluateMotion(8.5f, 0f, true, 0f, false).playback, 0.00001f);
+    }
+
+    [Test]
+    public void LocomotionCadence_RemainsContinuousAroundIdleAndRunThresholds()
+    {
+        foreach (float boundary in new[] { 0.1f, 2f, 5f, 6f })
+        {
+            var before = SurvivalistBody.EvaluateMotion(boundary - 0.0001f, 0f, true, 0f, false);
+            var after = SurvivalistBody.EvaluateMotion(boundary + 0.0001f, 0f, true, 0f, false);
+            Assert.AreEqual(before.playback, after.playback, 0.0001f);
+        }
+    }
+
+    [Test]
+    public void JumpStart_IsImmediateOnUpwardTakeoffAndNeverGroundedAtTheSameTime()
+    {
+        var takeoff = SurvivalistBody.EvaluateMotion(3f, 5f, false, 0.01f, false);
+        Assert.IsTrue(takeoff.jumping);
+        Assert.IsFalse(takeoff.grounded);
+        Assert.IsFalse(takeoff.falling);
+        var rising = SurvivalistBody.EvaluateMotion(3f, 1f, false, 0.3f, false);
+        Assert.IsTrue(rising.jumping);
+        Assert.IsFalse(rising.falling);
+    }
+
+    [Test]
+    public void Falling_HasSmallStepGraceAndLandingClearsBothAirStates()
+    {
+        var edge = SurvivalistBody.EvaluateMotion(3f, -1f, false, 0.05f, false);
+        Assert.IsTrue(edge.grounded);
+        Assert.IsFalse(edge.falling);
+        var falling = SurvivalistBody.EvaluateMotion(3f, -4f, false, 0.2f, false);
+        Assert.IsFalse(falling.grounded);
+        Assert.IsTrue(falling.falling);
+        Assert.IsFalse(falling.jumping);
+        var landed = SurvivalistBody.EvaluateMotion(3f, -2f, true, 0f, false);
+        Assert.IsTrue(landed.grounded);
+        Assert.IsFalse(landed.falling);
+        Assert.IsFalse(landed.jumping);
+    }
+
+    [Test]
+    public void Riding_NeverPlaysWalkingOrAirborneLocomotion()
+    {
+        var mounted = SurvivalistBody.EvaluateMotion(10f, 3f, false, 2f, true);
+        Assert.AreEqual(0f, mounted.speed);
+        Assert.AreEqual(1f, mounted.playback);
+        Assert.IsTrue(mounted.grounded);
+        Assert.IsFalse(mounted.jumping);
+        Assert.IsFalse(mounted.falling);
+    }
+
+    [Test]
+    public void StrafeAndBackpedal_UseDirectionalStepsWithoutTurningTheBodyRoot()
+    {
+        Assert.AreEqual(0f, SurvivalistBody.DirectionalPoseWeight(Vector3.zero));
+        Assert.AreEqual(0f, SurvivalistBody.DirectionalPoseWeight(Vector3.forward * 5f));
+        Assert.AreEqual(1f, SurvivalistBody.DirectionalPoseWeight(Vector3.right * 5f));
+        Assert.AreEqual(1f, SurvivalistBody.DirectionalPoseWeight(Vector3.left * 5f));
+        Assert.AreEqual(1f, SurvivalistBody.DirectionalPoseWeight(Vector3.back * 5f));
+        float diagonal = SurvivalistBody.DirectionalPoseWeight(new Vector3(1f, 0f, 1f));
+        Assert.That(diagonal, Is.InRange(0.1f, 0.9f));
+        Assert.AreEqual(diagonal, SurvivalistBody.DirectionalPoseWeight(new Vector3(-1f, 8f, 1f)), 0.0001f);
+    }
+
+    [Test]
+    public void Grounding_MeasuresTheBootSoleInsteadOfUsingTheFootJointAsTheGround()
+    {
+        GameObject root = new GameObject("CharacterSoleTest");
+        Mesh mesh = new Mesh();
+        try
+        {
+            root.transform.position = new Vector3(100f, 25f, 0f);
+            Transform foot = new GameObject("FootJoint").transform;
+            foot.SetParent(root.transform, false);
+            foot.localPosition = Vector3.up * 0.1f;
+            var skin = root.AddComponent<SkinnedMeshRenderer>();
+            mesh.vertices = new[] { Vector3.zero, Vector3.right * 0.1f, Vector3.forward * 0.1f };
+            mesh.triangles = new[] { 0, 1, 2 };
+            mesh.bindposes = new[] { foot.worldToLocalMatrix * root.transform.localToWorldMatrix };
+            var weight = new BoneWeight { boneIndex0 = 0, weight0 = 1f };
+            mesh.boneWeights = new[] { weight, weight, weight };
+            skin.bones = new[] { foot };
+            skin.rootBone = foot;
+            skin.sharedMesh = mesh;
+            var method = typeof(SurvivalistBody).GetMethod("SoleBelowFoot", BindingFlags.Static | BindingFlags.NonPublic);
+            float measured = (float)method.Invoke(null, new object[] { new[] { foot }, root.transform });
+            Assert.AreEqual(0.1f, measured, 0.001f);
+        }
+        finally
+        {
+            Object.DestroyImmediate(root);
+            Object.DestroyImmediate(mesh);
+        }
+    }
+
+    [Test]
+    public void SourceAvatar_ReversesBackwardsStrideAndStepsSideways()
+    {
+        GameObject root = new GameObject("CharacterDirectionalRigTest");
+        root.SetActive(false);
+        bool previousCrouch = PlayerMove.IsCrouching;
+        bool previousAxe = AxeSwing.HasAxe;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        try
+        {
+            InitializeSourceRig(root);
+            var animation = root.AddComponent<PlayerBodyAnimation>();
+            typeof(PlayerBodyAnimation).GetMethod("Start", flags).Invoke(animation, null);
+            Transform thigh = (Transform)typeof(PlayerBodyAnimation).GetField("leftUpLeg", flags).GetValue(animation);
+            Transform knee = (Transform)typeof(PlayerBodyAnimation).GetField("leftLeg", flags).GetValue(animation);
+            Assert.IsNotNull(thigh);
+            Assert.IsNotNull(knee);
+            Assert.That(Vector3.Distance(thigh.position, knee.position), Is.GreaterThan(0.1f),
+                "The imported source rig must be initialized before sampling its leg pose.");
+            PlayerMove.IsCrouching = false;
+            AxeSwing.HasAxe = false;
+            Vector3 forward = SampleLeg(animation, thigh, knee, Vector3.forward);
+            Vector3 backward = SampleLeg(animation, thigh, knee, Vector3.back);
+            Vector3 left = SampleLeg(animation, thigh, knee, Vector3.left);
+            Vector3 right = SampleLeg(animation, thigh, knee, Vector3.right);
+            Assert.That(Mathf.Abs(forward.z - backward.z), Is.GreaterThan(0.2f),
+                "Backpedalling must reverse the actual avatar's fore/aft thigh swing.");
+            Assert.That(Mathf.Abs(left.x - right.x), Is.GreaterThan(0.2f),
+                "Left/right strafing must produce different lateral steps on the actual rig.");
+        }
+        finally
+        {
+            PlayerMove.IsCrouching = previousCrouch;
+            AxeSwing.HasAxe = previousAxe;
+            Object.DestroyImmediate(root);
+        }
+    }
+
+    static Vector3 SampleLeg(PlayerBodyAnimation animation, Transform thigh, Transform knee, Vector3 direction)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(PlayerBodyAnimation).GetField("speedBlend", flags).SetValue(animation, 1f);
+        typeof(PlayerBodyAnimation).GetField("cycle", flags).SetValue(animation, Mathf.PI * 0.5f);
+        typeof(PlayerBodyAnimation).GetField("moveDirection", flags).SetValue(animation, direction);
+        typeof(PlayerBodyAnimation).GetMethod("UpdatePose", flags).Invoke(animation, new object[] { 0f });
+        return animation.transform.InverseTransformDirection((knee.position - thigh.position).normalized);
+    }
+
+    [Test]
+    public void SupportHand_FollowsTheTranslatedGunGripWithoutStretchingOrTwistingThePalm()
+    {
+        GameObject root = new GameObject("CharacterSupportHandTest");
+        root.SetActive(false);
+        try
+        {
+            Transform upper = new GameObject("Visible upper arm").transform;
+            upper.SetParent(root.transform, false);
+            Transform lower = new GameObject("Visible forearm").transform;
+            lower.SetParent(upper, false);
+            lower.localPosition = Vector3.down * 0.4f;
+            Transform hand = new GameObject("Visible left palm").transform;
+            hand.SetParent(lower, false);
+            hand.localPosition = Vector3.down * 0.35f;
+            hand.rotation = Quaternion.Euler(40f, 20f, -35f);
+            Transform source = new GameObject("Source grip").transform;
+            source.SetParent(root.transform, false);
+            source.position = new Vector3(0.25f, -0.5f, 0.15f);
+            float upperLength = Vector3.Distance(upper.position, lower.position);
+            float foreLength = Vector3.Distance(lower.position, hand.position);
+            Quaternion palm = hand.rotation;
+            Vector3 gunDelta = new Vector3(0.05f, 0.1f, 0.05f);
+            typeof(SurvivalistBody).GetMethod("FitWeaponHand", BindingFlags.NonPublic | BindingFlags.Static)
+                .Invoke(null, new object[] { upper, lower, hand, source.position + gunDelta, Vector3.left });
+            Assert.That(Vector3.Distance(hand.position, source.position + gunDelta), Is.LessThan(0.001f));
+            Assert.AreEqual(upperLength, Vector3.Distance(upper.position, lower.position), 0.0001f);
+            Assert.AreEqual(foreLength, Vector3.Distance(lower.position, hand.position), 0.0001f);
+            Assert.That(Quaternion.Angle(palm, hand.rotation), Is.LessThan(0.01f));
+        }
+        finally { Object.DestroyImmediate(root); }
+    }
+
+    [Test]
+    public void CrouchedSourceAvatar_BendsBothKneesForward()
+    {
+        GameObject root = new GameObject("CharacterCrouchRigTest");
+        root.SetActive(false);
+        bool previousCrouch = PlayerMove.IsCrouching;
+        bool previousAxe = AxeSwing.HasAxe;
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        try
+        {
+            InitializeSourceRig(root);
+            var animation = root.AddComponent<PlayerBodyAnimation>();
+            typeof(PlayerBodyAnimation).GetMethod("Start", flags).Invoke(animation, null);
+            PlayerMove.IsCrouching = true;
+            AxeSwing.HasAxe = false;
+            typeof(PlayerBodyAnimation).GetField("crouchBlend", flags).SetValue(animation, 1f);
+            typeof(PlayerBodyAnimation).GetMethod("UpdatePose", flags).Invoke(animation, new object[] { 0f });
+            foreach (string side in new[] { "left", "right" })
+            {
+                Transform thigh = (Transform)typeof(PlayerBodyAnimation).GetField(side + "UpLeg", flags).GetValue(animation);
+                Transform knee = (Transform)typeof(PlayerBodyAnimation).GetField(side + "Leg", flags).GetValue(animation);
+                Assert.That(Vector3.Dot(root.transform.forward, knee.position - thigh.position), Is.GreaterThan(0.05f),
+                    side + " knee must bend toward the character's forward direction when crouched.");
+            }
+        }
+        finally
+        {
+            PlayerMove.IsCrouching = previousCrouch;
+            AxeSwing.HasAxe = previousAxe;
+            Object.DestroyImmediate(root);
+        }
+    }
+
+    [Test]
+    public void CachedBootContacts_FollowFootRotationWithoutBakingEveryFrame()
+    {
+        GameObject root = new GameObject("CharacterRotatingSoleTest");
+        Mesh mesh = new Mesh();
+        Mesh baked = new Mesh();
+        try
+        {
+            root.transform.position = Vector3.up * 3f;
+            Transform foot = new GameObject("FootJoint").transform;
+            foot.SetParent(root.transform, false);
+            foot.localPosition = Vector3.up * 0.1f;
+            var skin = root.AddComponent<SkinnedMeshRenderer>();
+            var points = new Vector3[8];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = new Vector3((i & 1) == 0 ? -0.1f : 0.1f,
+                    (i & 2) == 0 ? 0f : 0.1f, (i & 4) == 0 ? -0.2f : 0.2f);
+            mesh.vertices = points;
+            mesh.triangles = new[] { 0, 1, 2, 1, 3, 2, 4, 6, 5, 5, 6, 7 };
+            mesh.bindposes = new[] { foot.worldToLocalMatrix * root.transform.localToWorldMatrix };
+            var weights = new BoneWeight[points.Length];
+            for (int i = 0; i < weights.Length; i++) weights[i] = new BoneWeight { boneIndex0 = 0, weight0 = 1f };
+            mesh.boneWeights = weights;
+            skin.bones = new[] { foot };
+            skin.rootBone = foot;
+            skin.sharedMesh = mesh;
+            var visible = root.AddComponent<SurvivalistBody>();
+            const BindingFlags staticFlags = BindingFlags.Static | BindingFlags.NonPublic;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object contacts = typeof(SurvivalistBody).GetMethod("CacheSoleContacts", staticFlags)
+                .Invoke(null, new object[] { new[] { foot }, root.transform });
+            typeof(SurvivalistBody).GetField("soleContacts", flags).SetValue(visible, contacts);
+            foreach (float pitch in new[] { 0f, 35f, -65f })
+            {
+                foot.localRotation = Quaternion.Euler(pitch, 20f, 15f);
+                skin.BakeMesh(baked);
+                float actual = float.PositiveInfinity;
+                foreach (Vector3 vertex in baked.vertices)
+                    actual = Mathf.Min(actual, skin.transform.TransformPoint(vertex).y);
+                float cached = (float)typeof(SurvivalistBody).GetMethod("LowestContact", flags).Invoke(visible, null);
+                Assert.AreEqual(actual, cached, 0.001f,
+                    "Cached sole contact must track the deformed boot at pitch " + pitch);
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(root);
+            Object.DestroyImmediate(mesh);
+            Object.DestroyImmediate(baked);
+        }
+    }
+
+    [Test]
+    public void ImportedSurvivalistAvatar_MapsHipsToThePelvisAboveItsFeet()
+    {
+        GameObject prefab = Resources.Load<GameObject>("Characters/Survivalist");
+        Assert.IsNotNull(prefab);
+        GameObject character = Object.Instantiate(prefab);
+        try
+        {
+            Animator animator = character.GetComponentInChildren<Animator>(true);
+            Assert.IsNotNull(animator);
+            Assert.IsNotNull(animator.avatar);
+            Assert.IsTrue(animator.avatar.isValid);
+            Assert.IsTrue(animator.avatar.isHuman);
+            animator.Rebind();
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Assert.IsNotNull(hips);
+            Assert.IsNotNull(head);
+            Assert.AreEqual("pelvis", hips.name,
+                "The humanoid hips must reference the pelvis, never the floor-level root bone.");
+            float hipsHeight = character.transform.InverseTransformPoint(hips.position).y;
+            float headHeight = character.transform.InverseTransformPoint(head.position).y;
+            Assert.That(hipsHeight, Is.GreaterThan(0.5f), "The pelvis must be above the feet.");
+            Assert.That(headHeight - hipsHeight, Is.GreaterThan(0.4f));
+        }
+        finally { Object.DestroyImmediate(character); }
+    }
+
+    static void InitializeSourceRig(GameObject root)
+    {
+        // Imported humanoid joints need one active initialization before an offline sample.
+        // The actual game and preview both instantiate this rig active, while these tests keep
+        // the procedural component inactive to avoid changing its live singleton.
+        root.SetActive(true);
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Unarmed Turn Left 90.fbx");
+        Assert.IsNotNull(prefab);
+        GameObject rig = Object.Instantiate(prefab, root.transform);
+        foreach (Animator animator in rig.GetComponentsInChildren<Animator>(true))
+        {
+            animator.Rebind();
+            animator.enabled = false;
+        }
+        root.SetActive(false);
+    }
+}

@@ -3,6 +3,7 @@ using UnityEngine;
 public class MeatPickup : MonoBehaviour
 {
     public int amount = 2;
+    public MeatSource meatSource;
     public float pickupRange = 1.8f;
     public float spoilSeconds = 90f;
 
@@ -16,7 +17,7 @@ public class MeatPickup : MonoBehaviour
     bool spoiling;
     Vector3 basePos;
 
-    public static void Spawn(Vector3 position, int amount)
+    public static void Spawn(Vector3 position, int amount, MeatSource source = default)
     {
         if (amount <= 0)
             return;
@@ -36,6 +37,7 @@ public class MeatPickup : MonoBehaviour
 
         MeatPickup pickup = root.AddComponent<MeatPickup>();
         pickup.amount = amount;
+        pickup.meatSource = source;
         if (Inventory.Instance != null)
             pickup.spoilSeconds = Inventory.Instance.meatSpoilSeconds;
     }
@@ -137,7 +139,7 @@ public class MeatPickup : MonoBehaviour
 
         if (Inventory.IsOpen)
             return;
-        int collected = Inventory.Instance.CollectItem("RawMeat", amount);
+        int collected = Inventory.Instance.CollectItem("RawMeat", amount, meatSource);
         if (collected <= 0)
             return;
         amount -= collected;

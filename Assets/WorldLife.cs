@@ -54,6 +54,12 @@ public class WorldLife : MonoBehaviour
         }
 
         BuildAmbience();
+        var pause = new WaitForSeconds(0.25f);
+        while (true)
+        {
+            if (PlayerView.Body() != null) RefreshChoppableTrees(PlayerView.Position());
+            yield return pause;
+        }
     }
 
     static Vector3 FindCamp()
@@ -208,6 +214,77 @@ public class WorldLife : MonoBehaviour
         if (col != null)
             col.terrainData = data;
         terrain.Flush();
+        var treeTypes = new HashSet<int>();
+        foreach (Kind kind in trees) treeTypes.Add(kind.proto);
+        TreeInstance[] snapped = data.treeInstances;
+        for (int i = 0; i < snapped.Length; i++)
+        {
+            TreeInstance instance = snapped[i];
+            if (!treeTypes.Contains(instance.prototypeIndex)) continue;
+            Vector3 position = origin + Vector3.Scale(instance.position, size);
+            long cell = Key(position, Cell);
+            if (!forest.TryGetValue(cell, out var bucket))
+                forest[cell] = bucket = new List<ForestTree>();
+            bucket.Add(new ForestTree { data = data, index = i, instance = instance,
+                prefab = prototypes[instance.prototypeIndex].prefab, position = position });
+        }
+    }
+
+    // Instanced terrain vegetation has no component to receive a chop. Only nearby
+    // trunks need a GameObject; a cut or felled tree keeps its own harvest state.
+    sealed class ForestTree
+    {
+        public TerrainData data;
+        public int index;
+        public TreeInstance instance;
+        public GameObject prefab;
+        public Vector3 position;
+        public HarvestableTree harvest;
+        public bool converted;
+    }
+
+    readonly Dictionary<long, List<ForestTree>> forest = new Dictionary<long, List<ForestTree>>();
+    readonly List<ForestTree> nearby = new List<ForestTree>();
+
+    void RefreshChoppableTrees(Vector3 player)
+    {
+        for (int i = nearby.Count - 1; i >= 0; i--)
+        {
+            ForestTree entry = nearby[i];
+            if (entry.harvest == null || entry.harvest.HasCuts)
+            {
+                nearby.RemoveAt(i);
+                continue;
+            }
+            if ((entry.position - player).sqrMagnitude <= 12f * 12f) continue;
+            entry.data.SetTreeInstance(entry.index, entry.instance);
+            entry.harvest.gameObject.SetActive(false);
+            Destroy(entry.harvest.gameObject);
+            entry.converted = false;
+            nearby.RemoveAt(i);
+        }
+        if (!AxeSwing.HasAxe || !Inventory.AxeInHand) return;
+        for (int x = -1; x <= 1; x++)
+        for (int z = -1; z <= 1; z++)
+        {
+            long cell = Key(player + new Vector3(x * Cell, 0f, z * Cell), Cell);
+            if (!forest.TryGetValue(cell, out var bucket)) continue;
+            foreach (ForestTree entry in bucket)
+            {
+                if (entry.converted || (entry.position - player).sqrMagnitude > 25f) continue;
+                GameObject trunk = Instantiate(entry.prefab, entry.position,
+                    Quaternion.Euler(0f, entry.instance.rotation * Mathf.Rad2Deg, 0f), transform);
+                trunk.transform.localScale = Vector3.Scale(trunk.transform.localScale,
+                    new Vector3(entry.instance.widthScale, entry.instance.heightScale, entry.instance.widthScale));
+                OpenWorld.EnsureTrunkCollider(trunk);
+                entry.harvest = trunk.GetComponent<HarvestableTree>() ?? trunk.AddComponent<HarvestableTree>();
+                TreeInstance hidden = entry.instance;
+                hidden.widthScale = hidden.heightScale = 0f;
+                entry.data.SetTreeInstance(entry.index, hidden);
+                entry.converted = true;
+                nearby.Add(entry);
+            }
+        }
     }
 
     static long Key(Vector3 p, float cell)

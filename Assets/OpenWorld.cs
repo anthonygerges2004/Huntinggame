@@ -792,8 +792,11 @@ public class OpenWorld : MonoBehaviour
             instance.name = tree ? "WildTree" : prefab.name;
             float scale = Random.Range(minScale, maxScale);
             instance.transform.localScale *= scale;
-            if (tree && instance.GetComponent<HarvestableTree>() == null)
-                instance.AddComponent<HarvestableTree>();
+            if (tree)
+            {
+                if (instance.GetComponent<HarvestableTree>() == null) instance.AddComponent<HarvestableTree>();
+                EnsureTrunkCollider(instance);
+            }
             props.Add(new Prop { root = instance, tree = tree });
         }
     }
@@ -840,7 +843,7 @@ public class OpenWorld : MonoBehaviour
             {
                 if (instance.GetComponent<HarvestableTree>() == null)
                     instance.AddComponent<HarvestableTree>();
-                AddTrunk(instance);
+                EnsureTrunkCollider(instance);
             }
 
             props.Add(new Prop { root = instance, tree = tree });
@@ -873,8 +876,10 @@ public class OpenWorld : MonoBehaviour
     }
 
     // A trunk-sized capsule so the player can't walk through the tree.
-    static void AddTrunk(GameObject tree)
+    internal static void EnsureTrunkCollider(GameObject tree)
     {
+        foreach (Collider existing in tree.GetComponentsInChildren<Collider>())
+            if (existing.enabled && !existing.isTrigger) return;
         Bounds world = RenderBounds(tree);
         float s = Mathf.Max(0.0001f, tree.transform.lossyScale.y);
         Vector3 localCenter = (world.center - tree.transform.position) / s;

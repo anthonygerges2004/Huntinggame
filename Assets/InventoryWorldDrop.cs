@@ -7,6 +7,7 @@ public class InventoryWorldDrop : MonoBehaviour
 {
     public string itemId;
     public int amount;
+    public MeatSource meatSource;
     public float pickupRange = 1.8f;
 
     static Transform player;
@@ -108,7 +109,7 @@ public class InventoryWorldDrop : MonoBehaviour
         else DestroyImmediate(ownedMaterial);
     }
 
-    public static void Spawn(Vector3 position, string itemId, int amount)
+    public static void Spawn(Vector3 position, string itemId, int amount, MeatSource source = default)
     {
         if (string.IsNullOrEmpty(itemId) || amount <= 0)
             return;
@@ -119,6 +120,7 @@ public class InventoryWorldDrop : MonoBehaviour
         InventoryWorldDrop drop = root.AddComponent<InventoryWorldDrop>();
         drop.itemId = itemId;
         drop.amount = amount;
+        drop.meatSource = source;
 
         if (itemId == "Wood")
         {
@@ -233,7 +235,7 @@ public class InventoryWorldDrop : MonoBehaviour
 
         if (Inventory.IsOpen)
             return;
-        int collected = Inventory.Instance.CollectItem(itemId, amount);
+        int collected = Inventory.Instance.CollectItem(itemId, amount, meatSource);
         if (collected <= 0)
             return;
         amount -= collected;

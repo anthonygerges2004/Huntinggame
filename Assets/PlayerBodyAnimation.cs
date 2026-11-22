@@ -7,6 +7,9 @@ public class PlayerBodyAnimation : MonoBehaviour
     public const float ThrowHold = 0.07f;
     public const float ThrowSnap = 0.16f;
     public const float ThrowRecover = 0.32f;
+    public const float ThrowRelease = ThrowCock + ThrowHold + ThrowSnap * 0.8f;
+    public static float ThrowTime => Instance != null ? Instance.throwTime : -1f;
+    public static bool IsLightingFire => Instance != null && Instance.lightTime >= 0f;
     public const float ChopWindup = 0.42f;
     public const float ChopStrike = 0.17f;
     public const float ChopContact = 0.12f;
@@ -17,6 +20,9 @@ public class PlayerBodyAnimation : MonoBehaviour
     public static Vector3 CurrentChopPose => Instance != null && Instance.chopTime >= 0f ? Instance.chopPose : Vector3.zero;
 
     CharacterController controller;
+    PlayerMove movement;
+    Vector3 moveDirection = Vector3.forward;
+    float crouchBlend;
     float cycle;
     float speedBlend;
     float airBlend;
@@ -95,16 +101,17 @@ public class PlayerBodyAnimation : MonoBehaviour
     void Start()
     {
         controller = GetComponent<CharacterController>();
+        movement = GetComponent<PlayerMove>();
         CachePose();
         ready = true;
     }
 
-    public static void PlayThrow()
+    public static void SetThrowTime(float elapsed)
     {
         if (Instance == null)
             return;
-        Instance.throwTime = 0f;
-        Instance.chopTime = -1f;
+        Instance.throwTime = elapsed;
+        if (elapsed >= 0f) Instance.chopTime = -1f;
     }
 
     public static void PlayChop()
@@ -146,6 +153,11 @@ public class PlayerBodyAnimation : MonoBehaviour
 
     void LateUpdate()
     {
+        UpdatePose(Time.deltaTime);
+    }
+
+    void UpdatePose(float dt)
+    {
         if (!ready)
             return;
 
@@ -160,16 +172,24 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         float planar = 0f;
         bool grounded = true;
+        Vector3 localVelocity = Vector3.zero;
         if (controller != null)
         {
-            Vector3 velocity = controller.velocity;
+            // Move is skipped during menus and interactions, so its last velocity can be stale.
+            bool blocked = Inventory.IsOpen || PlayerMove.Frozen || CarcassBackCarry.IsHandling ||
+                (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead);
+            Vector3 velocity = controller.enabled && !blocked ? controller.velocity : Vector3.zero;
             planar = new Vector3(velocity.x, 0f, velocity.z).magnitude;
+            localVelocity = transform.InverseTransformDirection(new Vector3(velocity.x, 0f, velocity.z));
             grounded = controller.isGrounded;
         }
+        if (planar > 0.12f)
+            moveDirection = Vector3.Lerp(moveDirection, localVelocity / planar, 1f - Mathf.Exp(-12f * dt));
 
         bool crouch = PlayerMove.IsCrouching;
-        float walkSpeed = 5f;
-        float runSpeed = 8.5f;
+        crouchBlend = Mathf.MoveTowards(crouchBlend, crouch ? 1f : 0f, dt * 6f);
+        float walkSpeed = movement != null ? Mathf.Max(0.2f, movement.speed) : PlayerMove.WalkSpeed;
+        float runSpeed = movement != null ? Mathf.Max(walkSpeed + 0.1f, movement.runSpeed) : PlayerMove.RunSpeed;
         float speedParam = 0f;
         if (grounded && planar > 0.12f)
         {
@@ -179,8 +199,8 @@ public class PlayerBodyAnimation : MonoBehaviour
                 speedParam = 1f + Mathf.InverseLerp(walkSpeed, runSpeed, planar);
         }
 
-        speedBlend = Mathf.MoveTowards(speedBlend, speedParam, Time.deltaTime * 5f);
-        airBlend = Mathf.MoveTowards(airBlend, grounded ? 0f : 1f, Time.deltaTime * 6f);
+        speedBlend = Mathf.MoveTowards(speedBlend, speedParam, dt * 5f);
+        airBlend = Mathf.MoveTowards(airBlend, grounded ? 0f : 1f, dt * 6f);
 
         bool riding = RideableHorse.IsRiding;
         float rideGait = RideableHorse.RideGait01;
@@ -203,19 +223,18 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         var survival = HuntingGame.Survival.SurvivalStats.Current;
         float poseTarget = grounded && !riding && !IsActing() ? 1f : 0f;
-        fatiguePoseWeight = Mathf.MoveTowards(fatiguePoseWeight, poseTarget, Time.deltaTime * 6f);
+        fatiguePoseWeight = Mathf.MoveTowards(fatiguePoseWeight, poseTarget, dt * 6f);
         float fatiguePose = survival != null ? survival.Fatigue01 * fatiguePoseWeight : 0f;
         float shiverPose = survival != null ? survival.Shiver01 * fatiguePoseWeight : 0f;
         // Velocity already controls cadence. Shorten the step and compensate its frequency
         // together so fatigue does not simply slow the feet while the body slides forward.
         float stepScale = Mathf.Lerp(1f, 0.86f, fatiguePose);
-        carryBlend = Mathf.MoveTowards(carryBlend, CarcassBackCarry.IsCarrying && !riding ? 1f : 0f, Time.deltaTime * 4f);
+        carryBlend = Mathf.MoveTowards(carryBlend, CarcassBackCarry.IsCarrying && !riding ? 1f : 0f, dt * 4f);
         stepScale *= Mathf.Lerp(1f, 0.82f, carryBlend);
         float stride = (walkW * 8.4f + runW * 12.6f) / stepScale;
-        if (crouch)
-            stride *= 0.78f;
+        stride *= Mathf.Lerp(1f, 0.78f, crouchBlend);
         if (walkW + runW > 0.01f)
-            cycle += Time.deltaTime * stride;
+            cycle += dt * stride;
 
         float l = Mathf.Sin(cycle);
         float r = Mathf.Sin(cycle + Mathf.PI);
@@ -227,6 +246,13 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         float leftThigh = (10f + shift * 4f) * idleW + l * 30f * walkW + l * 48f * runW;
         float rightThigh = (8f - shift * 4f) * idleW + r * 30f * walkW + r * 48f * runW;
+        // Project the stride into movement direction while the torso continues facing the aim.
+        // Backpedalling reverses the fore/aft swing; strafing steps across instead of moonwalking.
+        float swing = 30f * walkW + 48f * runW;
+        leftThigh += l * swing * (moveDirection.z - 1f);
+        rightThigh += r * swing * (moveDirection.z - 1f);
+        float leftThighRoll = l * swing * moveDirection.x * 0.65f;
+        float rightThighRoll = r * swing * moveDirection.x * 0.65f;
         float leftKnee = -18f * idleW - passL * 48f * walkW - passL * 78f * runW;
         float rightKnee = -14f * idleW - passR * 48f * walkW - passR * 78f * runW;
 
@@ -244,6 +270,8 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         leftThigh *= stepScale;
         rightThigh *= stepScale;
+        leftThighRoll *= stepScale;
+        rightThighRoll *= stepScale;
         leftKnee *= stepScale;
         rightKnee *= stepScale;
         leftArmPitch *= Mathf.Lerp(1f, 0.8f, fatiguePose);
@@ -253,16 +281,16 @@ public class PlayerBodyAnimation : MonoBehaviour
         // Small torso tremor, never camera shake. Weapon and action poses remain authoritative.
         spineTwist += Mathf.Sin(Time.time * 24f) * shiverPose * (PlayerShotgun.IsAiming ? 0.08f : 0.45f);
 
-        if (crouch)
+        if (crouchBlend > 0f)
         {
-            leftThigh += 18f;
-            rightThigh += 18f;
-            leftKnee -= 38f;
-            rightKnee -= 38f;
-            spinePitch += 12f;
-            hipBob -= 0.16f;
-            hangL -= 6f;
-            hangR += 6f;
+            leftThigh += 18f * crouchBlend;
+            rightThigh += 18f * crouchBlend;
+            leftKnee -= 38f * crouchBlend;
+            rightKnee -= 38f * crouchBlend;
+            spinePitch += 12f * crouchBlend;
+            hipBob -= 0.16f * crouchBlend;
+            hangL -= 6f * crouchBlend;
+            hangR += 6f * crouchBlend;
         }
 
         if (riding)
@@ -273,6 +301,7 @@ public class PlayerBodyAnimation : MonoBehaviour
             runW = 0f;
             leftThigh = 62f;
             rightThigh = 62f;
+            leftThighRoll = rightThighRoll = 0f;
             leftKnee = -78f;
             rightKnee = -78f;
             leftArmPitch = -42f;
@@ -292,6 +321,8 @@ public class PlayerBodyAnimation : MonoBehaviour
         {
             leftThigh = Mathf.Lerp(leftThigh, 22f, airBlend);
             rightThigh = Mathf.Lerp(rightThigh, 22f, airBlend);
+            leftThighRoll *= 1f - airBlend;
+            rightThighRoll *= 1f - airBlend;
             leftKnee = Mathf.Lerp(leftKnee, -58f, airBlend);
             rightKnee = Mathf.Lerp(rightKnee, -58f, airBlend);
             leftArmPitch = Mathf.Lerp(leftArmPitch, -18f, airBlend);
@@ -375,7 +406,6 @@ public class PlayerBodyAnimation : MonoBehaviour
         else if (throwTime >= 0f)
         {
             acting = true;
-            throwTime += Time.deltaTime;
             float holdStart = ThrowCock;
             float snapStart = ThrowCock + ThrowHold;
             float recoverStart = snapStart + ThrowSnap;
@@ -445,14 +475,16 @@ public class PlayerBodyAnimation : MonoBehaviour
             }
             else
             {
-                throwTime = -1f;
                 acting = false;
             }
+            // Each spine joint contributes to the turn. Keep the chest balanced over the feet.
+            actionLean *= 0.45f;
+            actionSpineYaw *= 0.65f;
         }
         else if (lightTime >= 0f)
         {
             acting = true;
-            lightTime += Time.deltaTime;
+            lightTime += dt;
             const float place = 2.08f;
             const float flick = 0.75f;
             const float recover = 0.4f;
@@ -520,7 +552,7 @@ public class PlayerBodyAnimation : MonoBehaviour
             rightThigh += actionRightThigh;
         }
 
-        pickupBlend = Mathf.MoveTowards(pickupBlend, !acting && InventoryWorldDrop.CollectingWood ? 1f : 0f, Time.deltaTime * 6f);
+        pickupBlend = Mathf.MoveTowards(pickupBlend, !acting && InventoryWorldDrop.CollectingWood ? 1f : 0f, dt * 6f);
         spinePitch += 18f * pickupBlend;
         spinePitch += (CarcassBackCarry.IsHandling ? 24f : 11f) * carryBlend;
         hipBob -= 0.025f * carryBlend;
@@ -534,15 +566,17 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(spine1, spine1Rot, spinePitch * 0.45f, spineTwist * 0.5f, 0f);
         Pose(spine2, spine2Rot, 6f + spinePitch * 0.2f, spineTwist * 0.25f, 0f);
         Pose(neck, neckRot, 8f, 0f, 0f);
-        Pose(leftUpLeg, leftUpLegRot, leftThigh, 0f, 0f);
-        Pose(rightUpLeg, rightUpLegRot, rightThigh, 0f, 0f);
-        Pose(leftLeg, leftLegRot, leftKnee, 0f, 0f);
-        Pose(rightLeg, rightLegRot, rightKnee, 0f, 0f);
-        Pose(leftFoot, leftFootRot, -leftThigh * 0.35f - leftKnee * 0.15f, 0f, 0f);
-        Pose(rightFoot, rightFootRot, -rightThigh * 0.35f - rightKnee * 0.15f, 0f, 0f);
+        // Legs point down in the bind pose, opposite the torso. Their pitch must be
+        // reversed so crouching brings knees forward and heels back rather than bending backwards.
+        Pose(leftUpLeg, leftUpLegRot, -leftThigh, 0f, leftThighRoll);
+        Pose(rightUpLeg, rightUpLegRot, -rightThigh, 0f, rightThighRoll);
+        Pose(leftLeg, leftLegRot, -leftKnee, 0f, 0f);
+        Pose(rightLeg, rightLegRot, -rightKnee, 0f, 0f);
+        Pose(leftFoot, leftFootRot, leftThigh * 0.35f + leftKnee * 0.15f, 0f, -leftThighRoll * 0.7f);
+        Pose(rightFoot, rightFootRot, rightThigh * 0.35f + rightKnee * 0.15f, 0f, -rightThighRoll * 0.7f);
         PoseArmsAndHands(hangL, hangR, leftArmPitch, rightArmPitch, leftElbow, rightElbow,
-            acting ? actionYaw : 0f, holdingAxe || holdingShotgun || throwTime >= 0f,
-            holdingAxe && !acting, holdingShotgun && !acting,
+            acting ? actionYaw : 0f, holdingAxe || holdingShotgun,
+            holdingAxe && (!acting || throwTime >= 0f), holdingShotgun && !acting,
             shotgunMount, shotgunRecoil, shotgunPump);
     }
 
@@ -596,8 +630,8 @@ public class PlayerBodyAnimation : MonoBehaviour
             leftArmDir = Vector3.Slerp(-right, down, Mathf.Clamp01(Mathf.Abs(hangLDeg) / 88f));
             leftArmDir = Quaternion.AngleAxis(pitchL, right) * leftArmDir;
             leftForeDir = Quaternion.AngleAxis(-elbowL, right) * leftArmDir;
-            rightArmDir = (down * 0.62f + fwd * 0.52f + right * 0.22f).normalized;
-            rightForeDir = (up * 0.58f + fwd * 0.68f + right * 0.1f).normalized;
+            rightArmDir = (down + right * 0.28f + fwd * 0.18f).normalized;
+            rightForeDir = (fwd + up * 0.16f + right * 0.12f).normalized;
         }
         else
         {
@@ -620,8 +654,8 @@ public class PlayerBodyAnimation : MonoBehaviour
             Vector3 strikingShoulder = (right * 0.48f + down * 0.52f + fwd * 0.45f).normalized;
             Vector3 shoulder = Vector3.Slerp(Vector3.Slerp(readyShoulder, raisedShoulder, lift), strikingShoulder, drive);
             PointAlong(rightShoulder, rightShoulderRot, Vector3.Slerp(shoulder, readyShoulder, release));
-            Vector3 readyArm = (down * 0.62f + fwd * 0.52f + right * 0.22f).normalized;
-            Vector3 readyFore = (up * 0.58f + fwd * 0.68f + right * 0.1f).normalized;
+            Vector3 readyArm = (down + right * 0.28f + fwd * 0.18f).normalized;
+            Vector3 readyFore = (fwd + up * 0.16f + right * 0.12f).normalized;
             // Fold the elbow during preparation and keep some flex at contact.
             // The old upper/forearm vectors nearly aligned into a rigid pole.
             Vector3 cockArm = (right * 0.52f + up * 0.25f - fwd * 0.55f).normalized;
@@ -651,6 +685,22 @@ public class PlayerBodyAnimation : MonoBehaviour
             float balance = lift * (1f - release);
             leftArmDir = Vector3.Slerp(leftArmDir, (down - right * 0.3f - fwd * 0.12f).normalized, balance);
             leftForeDir = Vector3.Slerp(leftForeDir, (down * 0.6f + fwd * 0.35f - right * 0.2f).normalized, balance);
+        }
+
+        if (throwTime >= 0f)
+        {
+            float windup = Ease(throwTime / ThrowCock);
+            float swing = Ease((throwTime - ThrowCock - ThrowHold) / ThrowSnap);
+            float recovery = Ease((throwTime - ThrowCock - ThrowHold - ThrowSnap) / ThrowRecover);
+            float weight = windup * (1f - recovery);
+            Vector3 aim = CameraViewSwitcher.Instance != null && CameraViewSwitcher.Instance.PlayerCamera != null
+                ? CameraViewSwitcher.Instance.PlayerCamera.transform.forward : fwd;
+            Vector3 upper = Vector3.Slerp((right * 0.7f + up * 0.4f - fwd * 0.3f).normalized,
+                (aim + right * 0.18f).normalized, swing);
+            Vector3 fore = Vector3.Slerp((up - fwd * 0.25f).normalized,
+                (aim + down * 0.18f).normalized, swing);
+            rightArmDir = Vector3.Slerp(rightArmDir, upper, weight);
+            rightForeDir = Vector3.Slerp(rightForeDir, fore, weight);
         }
 
         if (pickupBlend > 0f)

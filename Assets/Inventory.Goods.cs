@@ -225,14 +225,14 @@ public partial class Inventory
         int meat = g.Skin(Time.time, byHand, out bool spoiled);
         PutGoods(ItemKind.Pelt, g);
 
-        int kept = spoiled ? GiveBait(meat) : GiveRawMeat(meat);
+        int kept = spoiled ? GiveBait(meat) : GiveRawMeat(meat, g.MeatSource);
         int left = meat - kept;
         if (left > 0)
         {
             if (spoiled)
                 MeatBait.Place(WorldGround.Sit(dropPoint), left);
             else
-                MeatPickup.Spawn(dropPoint, left);
+                MeatPickup.Spawn(dropPoint, left, g.MeatSource);
         }
 
         int value = g.PeltValue(Time.time);
@@ -259,13 +259,13 @@ public partial class Inventory
             int meat = g.Skin(Time.time, false, out bool spoiled);
             slots[i] = new Slot { kind = ItemKind.Pelt, count = 1, goods = g };
             RecalculatePublicCounts();
-            int kept = spoiled ? GiveBait(meat) : GiveRawMeat(meat);
+            int kept = spoiled ? GiveBait(meat) : GiveRawMeat(meat, g.MeatSource);
             if (meat - kept > 0)
             {
                 if (spoiled)
                     MeatBait.Place(WorldGround.Sit(PlayerView.Position()), meat - kept);
                 else
-                    MeatPickup.Spawn(PlayerView.Position(), meat - kept);
+                    MeatPickup.Spawn(PlayerView.Position(), meat - kept, g.MeatSource);
             }
 
             meatTotal += meat;

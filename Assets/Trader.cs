@@ -47,9 +47,14 @@ public class Trader : MonoBehaviour
         if (Inventory.Instance == null)
             return;
 
+        int quote = Inventory.Instance.cookedMeat > 0
+            ? Inventory.Instance.MeatTradePrice(true, meatSellPriceWood)
+            : Inventory.Instance.meat > 0
+                ? Inventory.Instance.MeatTradePrice(false, meatSellPriceWood)
+                : meatSellPriceWood;
         if (Inventory.Instance.TrySellMeatForWood(meatSellPriceWood))
         {
-            Notice("Sold meat for wood.");
+            Notice("Sold meat for " + quote + " wood.");
             return;
         }
 
@@ -61,7 +66,7 @@ public class Trader : MonoBehaviour
 
         if (Inventory.Instance.spoiledMeat > 0)
         {
-            Notice("Spoiled meat is only useful as bait. The trader wants 2 for 1 wood.");
+            Notice("Spoiled meat is only useful as bait. The trader wants 2 for " + meatSellPriceWood + " wood.");
             return;
         }
 

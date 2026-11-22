@@ -12,6 +12,7 @@ public static class AxeHandlingPreview
     const string Request = "Temp/axe-handling-preview-request.txt";
     const string Active = "Hunt.AxePreview.Active";
     const string Started = "Hunt.AxePreview.Started";
+    const string ThrowOnly = "Hunt.AxePreview.ThrowOnly";
     const string Folder = "Temp/AxeHandlingPreview";
     static Camera camera;
     static PlayerMove player;
@@ -19,6 +20,7 @@ public static class AxeHandlingPreview
     static int phase;
     static int stableFrame;
     static bool configured;
+    static bool previousRunInBackground;
     static double nextPoll;
     static readonly string[] Names = { "ready", "windup", "contact", "extraction", "recovered" };
     static readonly Vector3[] Poses = { Vector3.zero, new Vector3(1, 0, 0), new Vector3(1, 1, 0), new Vector3(1, 1, 0.35f), new Vector3(1, 1, 1) };
@@ -32,6 +34,7 @@ public static class AxeHandlingPreview
             if (EditorApplication.timeSinceStartup < nextPoll) return;
             nextPoll = EditorApplication.timeSinceStartup + 1;
             if (!File.Exists(Request) || Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            SessionState.SetBool(ThrowOnly, File.ReadAllText(Request).Trim() == "throw");
             File.Delete(Request);
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Folder + "/measurements.txt", "Third-person axe visual QA\n");
@@ -47,6 +50,7 @@ public static class AxeHandlingPreview
             double age = EditorApplication.timeSinceStartup - SessionState.GetFloat(Started, 0);
             if (age > 100) { Finish("FAIL: preview timed out"); return; }
             if (!EditorApplication.isPlaying || EditorApplication.isCompiling) return;
+            EditorApplication.QueuePlayerLoopUpdate();
             if (!configured)
             {
                 player = UnityEngine.Object.FindAnyObjectByType<PlayerMove>();
@@ -61,6 +65,8 @@ public static class AxeHandlingPreview
                 SurvivalistBody visible = player.GetComponent<SurvivalistBody>();
                 if (visible == null || visible.VisibleAnimator == null) return;
                 avatar = visible.VisibleAnimator;
+                previousRunInBackground = Application.runInBackground;
+                Application.runInBackground = true;
                 Inventory.Instance.CloseBag();
                 Inventory.Instance.SelectHotbar(1, false);
                 player.enabled = false;
@@ -78,10 +84,36 @@ public static class AxeHandlingPreview
                 camera.transform.position = player.transform.position + player.transform.right * 2.2f + player.transform.forward * 3f + Vector3.up * 1.6f;
                 camera.transform.LookAt(player.transform.position + Vector3.up * 1.1f);
                 configured = true;
-                phase = 0;
+                phase = SessionState.GetBool(ThrowOnly, false) ? Poses.Length : 0;
                 stableFrame = Time.frameCount + 8;
             }
-            if (phase >= Poses.Length) { Finish("PASS: captured five third-person handling poses"); return; }
+            if (phase == Poses.Length)
+            {
+                // Switching from the initial firearm finishes its holster in game time.
+                if (PlayerShotgun.IsEquipped || !Inventory.AxeInHand) return;
+                PlayerBodyAnimation.EndChop();
+                AxeSwing.Instance.StartCoroutine("Throw");
+                phase++;
+                return;
+            }
+            if (phase > Poses.Length)
+            {
+                if (AxeSwing.HasAxe)
+                {
+                    if (!AxeSwing.Instance.IsSwinging) Finish("FAIL: gameplay cancelled the test throw before release");
+                    return;
+                }
+                ThrownAxe flying = UnityEngine.Object.FindAnyObjectByType<ThrownAxe>();
+                Rigidbody body = flying != null ? flying.GetComponent<Rigidbody>() : null;
+                if (body == null || body.linearVelocity.sqrMagnitude < 1f)
+                { Finish("FAIL: released axe has no flight velocity"); return; }
+                float forwardSpin = Vector3.Dot(body.angularVelocity, player.transform.right);
+                if (forwardSpin <= 0f) { Finish("FAIL: released axe spins against the overhand motion"); return; }
+                foreach (Renderer renderer in HandAxeGrip.Instance.GetComponentsInChildren<Renderer>())
+                    if (renderer.enabled) { Finish("FAIL: the released axe is still visible in the hand"); return; }
+                Finish($"PASS: sampled third-person release at {body.linearVelocity.magnitude:F1} m/s with forward spin {forwardSpin:F1} rad/s.");
+                return;
+            }
             PlayerBodyAnimation.SetChopPose(Poses[phase]);
             if (Time.frameCount < stableFrame) return;
             Capture(Names[phase]);
@@ -128,6 +160,7 @@ public static class AxeHandlingPreview
         File.AppendAllText(Folder + "/measurements.txt", result + "\n");
         SessionState.SetBool(Active, false);
         PlayerBodyAnimation.EndChop();
+        if (configured) Application.runInBackground = previousRunInBackground;
         if (EditorApplication.isPlaying) EditorApplication.ExitPlaymode();
         configured = false;
         Debug.Log(result);

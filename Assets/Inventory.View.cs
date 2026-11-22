@@ -415,8 +415,21 @@ public partial class Inventory
                 SetStat(0, "STACK", slot.count / (float)maxStackSize, slot.count + " / " + maxStackSize);
             }
 
-            HideStat(1);
-            HideStat(2);
+            if (IsPricedMeat(kind))
+            {
+                MeatSource source = slot.meatSource;
+                string origin = source.IsKnown ? Mathf.RoundToInt(source.weightKg) + " kg" : "Market cut";
+                string shot = source.IsKnown ? source.shotPlace + " shot" : "Standard quality";
+                SetStat(1, "ANIMAL", source.IsKnown ? Mathf.Clamp01(source.weightKg / 300f) : 0f, origin);
+                int price = MeatPriceFuzzy.Price(source, kind == ItemKind.CookedMeat);
+                SetStat(2, "SELL / CUT", Mathf.Clamp01(price / 13f), price + " coins");
+                extra += " · " + shot;
+            }
+            else
+            {
+                HideStat(1);
+                HideStat(2);
+            }
         }
 
         detailCount.text = countLine;
@@ -626,11 +639,11 @@ public partial class Inventory
             case ItemKind.CookedMeat:
                 if (SurvivalStats.Current != null && SurvivalStats.Current.Hunger01 > 0.97f)
                     ShowNotice("You're full.");
-                else if (EatCookedMeat())
+                else if (EatCookedMeatAt(index))
                     ShowNotice("Ate cooked meat.");
                 break;
             case ItemKind.RawMeat:
-                EatRawNow();
+                EatRawNow(index);
                 break;
             case ItemKind.SpoiledMeat:
                 PlaceOneBait();
@@ -641,7 +654,7 @@ public partial class Inventory
         }
     }
 
-    void EatRawNow()
+    void EatRawNow(int index)
     {
         if (SurvivalStats.Current != null && SurvivalStats.Current.Hunger01 > 0.97f)
         {
@@ -649,7 +662,7 @@ public partial class Inventory
             return;
         }
 
-        if (RemoveItem(ItemKind.RawMeat, 1) != 1)
+        if (!RemoveOneFromSlot(index, ItemKind.RawMeat))
             return;
         bool sick = SurvivalStats.Current != null && SurvivalStats.Current.EatRaw();
         ShowNotice(sick ? "That raw meat made you sick. Food poisoning!" : "Ate raw meat. You got lucky this time.");
@@ -661,12 +674,13 @@ public partial class Inventory
             return;
 
         ItemKind kind = slots[index].kind;
+        MeatSource source = slots[index].meatSource;
         int take = Mathf.Min(amount, slots[index].count);
         slots[index].count -= take;
         if (slots[index].count <= 0)
             slots[index] = default;
         RecalculatePublicCounts();
-        DropItemToWorld(kind, take);
+        DropItemToWorld(kind, take, source);
         ShowNotice("Dropped " + take + " " + ItemShortName(kind).ToLowerInvariant());
     }
 

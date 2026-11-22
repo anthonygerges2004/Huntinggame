@@ -22,12 +22,12 @@ namespace HuntingGame.Senses
         public static AnimalSenseSettings For(AnimalKind kind)
         {
             if (kind == AnimalKind.Bird)
-                return bird != null ? bird : (bird = Make(40f, 110f, 10f, 5f, 2.2f, 8f, 60f));
+                return bird != null ? bird : (bird = Make(110f, 10f, 5f, 2.2f, 8f, 60f));
             if (kind == AnimalKind.Large)
-                return large != null ? large : (large = Make(26f, 75f, 18f, 9f, 4f, 36f, 70f));
+                return large != null ? large : (large = Make(75f, 18f, 9f, 4f, 36f, 70f));
             if (kind == AnimalKind.Legendary)
-                return legendary != null ? legendary : (legendary = Make(40f, 90f, 22f, 12f, 5f, 48f, 80f));
-            return deer != null ? deer : (deer = Make(32f, 80f, 16f, 8f, 3.5f, 26f, 70f));
+                return legendary != null ? legendary : (legendary = Make(90f, 22f, 12f, 5f, 48f, 80f));
+            return deer != null ? deer : (deer = Make(80f, 16f, 8f, 3.5f, 26f, 70f));
         }
 
         public static AnimalSenseSettings ForQuarry(QuarryKind quarry)
@@ -42,7 +42,6 @@ namespace HuntingGame.Senses
 
             QuarryProfile profile = QuarryProfile.Of(quarry);
             AnimalSenseSettings data = Make(
-                profile.sight,
                 profile.sightDegrees,
                 profile.sprintHear,
                 profile.walkHear,
@@ -54,7 +53,6 @@ namespace HuntingGame.Senses
         }
 
         static AnimalSenseSettings Make(
-            float sight,
             float sightDegrees,
             float sprint,
             float walk,
@@ -63,15 +61,14 @@ namespace HuntingGame.Senses
             float smellDegrees)
         {
             AnimalSenseSettings settings = ScriptableObject.CreateInstance<AnimalSenseSettings>();
-            settings.sightRange = sight;
             settings.sightDegrees = sightDegrees;
-            settings.sprintHearRange = sprint;
-            settings.walkHearRange = walk;
-            settings.crouchHearRange = crouch;
-            settings.smellRange = smell;
+            settings.sprintHearRange = sprint * 1.65f;
+            settings.walkHearRange = walk * 1.5f;
+            settings.crouchHearRange = crouch * 1.25f;
+            settings.smellRange = smell * 1.6f;
             settings.smellDegrees = smellDegrees;
             settings.tickInterval = 0.3f;
-            settings.reducedRangeScale = 0.6f;
+            settings.reducedRangeScale = 1f;
             return settings;
         }
     }

@@ -175,6 +175,59 @@ public class AnimalSenseTests
     }
 
     [Test]
+    public void MovingHunterAt42Meters_IsSeenOffCenterButNotThroughCover()
+    {
+        WindSystem.Current.SetFixed(Vector3.right, 1f);
+        PlaceAnimal(Vector3.back * 42f, Quaternion.Euler(0f, 28f, 0f) * Vector3.forward);
+        PlayerMove.SetGait(true, false, false, 1f);
+        senses.Tick(AnimalAiBand.Reduced);
+        Assert.Greater(senses.Threat, 0.28f);
+
+        wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.transform.position = new Vector3(0f, 1f, -20f);
+        wall.transform.localScale = new Vector3(4f, 4f, 1f);
+        Physics.SyncTransforms();
+        senses.Tick(AnimalAiBand.Reduced);
+        Assert.Less(senses.Threat, 0.16f);
+    }
+
+    [Test]
+    public void ClearSightAt70MetersAlertsAndStopsBeyondTheLimit()
+    {
+        WindSystem.Current.SetFixed(Vector3.right, 1f);
+        PlaceAnimal(Vector3.back * 70f, Vector3.forward);
+        PlayerMove.SetGait(true, false, false, 1f);
+        senses.Tick(AnimalAiBand.Reduced);
+        Assert.Greater(senses.Threat, 0.28f);
+        PlaceAnimal(Vector3.back * 70.5f, Vector3.forward);
+        senses.Tick(AnimalAiBand.Reduced);
+        Assert.AreEqual(0f, senses.Threat);
+    }
+
+    [Test]
+    public void SprintAt22Meters_IsAudibleFromBehindWhileWalkingIsQuiet()
+    {
+        PlaceAnimal(Vector3.right * 22f, Vector3.right);
+        PlayerMove.SetGait(true, true, false, 1f);
+        senses.Tick(AnimalAiBand.Full);
+        Assert.Greater(senses.Threat, 0.58f);
+        PlayerMove.SetGait(true, false, false, 1f);
+        senses.Tick(AnimalAiBand.Full);
+        Assert.Less(senses.Threat, 0.16f);
+    }
+
+    [Test]
+    public void StrongWindAt38Meters_CarriesScentOnlyTowardTheAnimal()
+    {
+        PlaceAnimal(Vector3.forward * 38f, Vector3.forward);
+        senses.Tick(AnimalAiBand.Full);
+        Assert.That(senses.Threat, Is.InRange(0.28f, 0.57f));
+        WindSystem.Current.SetFixed(Vector3.back, 1f);
+        senses.Tick(AnimalAiBand.Full);
+        Assert.Less(senses.Threat, 0.16f);
+    }
+
+    [Test]
     public void Senses_RunOnInterval_NotEveryTick()
     {
         agent = animalObject.AddComponent<AnimalAiAgent>();

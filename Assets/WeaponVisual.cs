@@ -51,6 +51,9 @@ public static class WeaponVisual
             if (parent != null)
                 pack.transform.SetParent(parent, false);
             WeaponModel model = Finish(pack, packStock, packMuzzle, 1f);
+            // Pack models are normalized around the grip. Offset the wrist below the contact.
+            model.rightGrip = new Vector3(0.018f, -0.035f, -0.035f);
+            model.leftGrip += new Vector3(-0.018f, -0.055f, -0.025f);
             if (weapon == HuntWeapon.Pistol)
             {
                 // Both hands wrap the grip.

@@ -3,8 +3,8 @@ using UnityEngine;
 /// <summary>
 /// Dresses the player as the Survivalist character pack model. The original rig keeps running
 /// every animation, IK hand hold and script that targets its bones; it is just no longer drawn.
-/// After all of that has run, its humanoid pose is copied onto the Survivalist every frame, so
-/// the new body walks, sneaks, aims and holds the gun exactly like the old one did.
+/// Mocap supplies relaxed forward locomotion. The aiming rig supplies held-weapon and action
+/// poses, and blends in its directional gait for crouching, strafing and backpedalling.
 /// </summary>
 [DefaultExecutionOrder(2000)]
 public class SurvivalistBody : MonoBehaviour
@@ -22,9 +22,15 @@ public class SurvivalistBody : MonoBehaviour
     Animator moves;       // the Survivalist's own animator (idle / walk / run / jump mocap)
     CharacterController controller;
     bool[] upper;         // muscles taken from the aiming rig: spine, head, arms, fingers
-    Vector3 lastPos;
+    bool[] armMuscles;
     float speed;
     float airTime;
+    float fullPoseWeight;
+    float upperPoseWeight;
+    float relaxedCrouchWeight;
+    float soleBelowFoot;
+    Vector3 localVelocity;
+    SoleContact[] soleContacts = System.Array.Empty<SoleContact>();
 
     static readonly int SpeedId = Animator.StringToHash("Speed");
     static readonly int MotionSpeedId = Animator.StringToHash("MotionSpeed");
@@ -77,32 +83,7 @@ public class SurvivalistBody : MonoBehaviour
 
         foreach (Collider c in go.GetComponentsInChildren<Collider>(true))
             Destroy(c);
-        foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
-        {
-            // The pack ships first-person arms in the same prefab; the game draws its own.
-            bool fpsArms = r.name.IndexOf("FPS", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            foreach (Material m in r.sharedMaterials)
-                if (m != null && m.name.IndexOf("FPS", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                    fpsArms = true;
-            if (fpsArms)
-                r.gameObject.SetActive(false);
-            if (r is SkinnedMeshRenderer sk)
-                sk.updateWhenOffscreen = true;
-            // The pack's outfit reads almost black in the game's light: lift it, and make sure the
-            // albedo texture is bound under URP's name.
-            Material[] mats = r.materials;
-            foreach (Material m in mats)
-            {
-                if (m == null)
-                    continue;
-                if (m.HasProperty("_MainTex") && m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") == null)
-                    m.SetTexture("_BaseMap", m.GetTexture("_MainTex"));
-                m.SetColor("_BaseColor", new Color(1.55f, 1.5f, 1.45f, 1f));
-                m.SetFloat("_Smoothness", 0.25f);
-                m.SetFloat("_Metallic", 0f);
-            }
-            r.materials = mats;
-        }
+        PlayerCharacterAppearance.Configure(go.transform);
 
         // The old body stays animated but is never drawn.
         src.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -120,18 +101,26 @@ public class SurvivalistBody : MonoBehaviour
         link.pose = new HumanPose();
         link.srcFeet = Bones(src);
         link.dstFeet = dstFeet;
-        link.srcHand = src.GetBoneTransform(HumanBodyBones.RightHand);
+        link.dstPelvis = dst.GetBoneTransform(HumanBodyBones.Hips);
+        link.dstRightLower = dst.GetBoneTransform(HumanBodyBones.RightLowerArm);
         link.dstHand = dstHand;
+        link.dstLeftUpper = dst.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        link.dstLeftLower = dst.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+        link.dstLeftHand = dst.GetBoneTransform(HumanBodyBones.LeftHand);
+        link.dstRightUpper = dst.GetBoneTransform(HumanBodyBones.RightUpperArm);
         link.VisibleAnimator = dst;
         link.moves = moveSet != null ? dst : null;
         link.controller = player.GetComponent<CharacterController>();
         link.own = new HumanPose();
-        link.lastPos = player.position;
+        link.soleBelowFoot = SoleBelowFoot(dstFeet, go.transform);
+        link.soleContacts = CacheSoleContacts(dstFeet, go.transform);
         link.upper = new bool[HumanTrait.MuscleCount];
+        link.armMuscles = new bool[HumanTrait.MuscleCount];
         for (int i = 0; i < HumanTrait.MuscleCount; i++)
         {
             string n = HumanTrait.MuscleName[i];
             link.upper[i] = !(n.Contains("Leg") || n.Contains("Foot") || n.Contains("Toes"));
+            link.armMuscles[i] = IsArmMuscle(n);
         }
         return true;
     }
@@ -148,76 +137,308 @@ public class SurvivalistBody : MonoBehaviour
         if (moves == null || body == null)
             return;
 
-        float dt = Mathf.Max(0.0001f, Time.deltaTime);
-        Vector3 delta = transform.position - lastPos;
-        lastPos = transform.position;
-        delta.y = 0f;
-        float target = Mathf.Min(delta.magnitude / dt, 12f);
+        float dt = Time.deltaTime;
+        // Controller velocity comes from the actual collision-limited move, so touching a wall
+        // stops the gait and teleporting the root cannot make the character sprint in place.
+        Vector3 velocity = controller != null && controller.enabled ? controller.velocity : Vector3.zero;
+        bool riding = RideableHorse.IsRiding;
+        if (riding || Inventory.IsOpen || PlayerMove.Frozen || CarcassBackCarry.IsHandling ||
+            (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead))
+            velocity = Vector3.zero;
+        localVelocity = transform.InverseTransformDirection(velocity);
+        Vector3 planar = Vector3.ProjectOnPlane(velocity, transform.up);
+        float target = Mathf.Min(planar.magnitude, 12f);
         speed = Mathf.Lerp(speed, target, 1f - Mathf.Exp(-10f * dt));
 
         bool grounded = controller == null || controller.isGrounded;
         airTime = grounded ? 0f : airTime + dt;
-        moves.SetFloat(SpeedId, speed < 0.15f ? 0f : speed <= 5f ? speed * 0.4f : Mathf.Lerp(2f, 6f, Mathf.InverseLerp(5f, 8.5f, speed)));
-        moves.SetFloat(MotionSpeedId, speed < 0.15f ? 1f : Mathf.Clamp(speed / Mathf.Max(0.1f, moves.GetFloat(SpeedId)), 0.5f, 2.5f));
-        moves.SetBool(GroundedId, airTime < 0.2f);
-        moves.SetBool(FreeFallId, airTime > 0.35f);
-        moves.SetBool(JumpId, false);
+        MotionState motion = EvaluateMotion(speed, velocity.y, grounded, airTime, riding);
+        moves.SetFloat(SpeedId, motion.speed);
+        moves.SetFloat(MotionSpeedId, motion.playback);
+        moves.SetBool(GroundedId, motion.grounded);
+        moves.SetBool(FreeFallId, motion.falling);
+        moves.SetBool(JumpId, motion.jumping);
+    }
+
+    public struct MotionState
+    {
+        public float speed, playback;
+        public bool grounded, jumping, falling;
+    }
+
+    /// <summary>The locomotion clips are authored at 2 m/s walk and 6 m/s run.</summary>
+    public static MotionState EvaluateMotion(float planarSpeed, float verticalSpeed, bool grounded,
+        float airborneSeconds, bool riding)
+    {
+        if (riding)
+            return new MotionState { speed = 0f, playback = 1f, grounded = true };
+        planarSpeed = Mathf.Max(0f, planarSpeed);
+        bool jumping = !grounded && verticalSpeed > 0.15f;
+        return new MotionState
+        {
+            speed = planarSpeed < 0.1f ? 0f : Mathf.Min(planarSpeed, 6f),
+            playback = Mathf.Max(1f, Mathf.Min(planarSpeed / 6f, 2f)),
+            grounded = grounded || (!jumping && airborneSeconds < 0.12f),
+            jumping = jumping,
+            falling = !grounded && !jumping && airborneSeconds >= 0.12f,
+        };
+    }
+
+    /// <summary>Use the aiming rig's directional steps while keeping the visible root facing aim.</summary>
+    public static float DirectionalPoseWeight(Vector3 velocity)
+    {
+        velocity.y = 0f;
+        if (velocity.sqrMagnitude < 0.01f) return 0f;
+        return Mathf.Clamp01((1f - velocity.normalized.z) / 0.6f);
     }
 
     void LateUpdate()
     {
-        if (source == null || body == null || from == null)
+        if (source == null || body == null || from == null || to == null)
+            return;
+        // A paused Animator has not written a fresh mocap pose. Blending that already blended
+        // pose again would keep changing the body while the game is stopped.
+        if (Application.isPlaying && Time.deltaTime <= 0f)
             return;
 
         from.GetHumanPose(ref pose);
-        if (moves != null && !PlayerMove.IsCrouching && !RideableHorse.IsRiding)
+        body.SetPositionAndRotation(Feet(), transform.rotation);
+        if (moves != null)
         {
-            // Legs and hips from the Survivalist's own animation (so it stands on its own feet);
-            // spine, head and arms from the aiming rig (so it holds and points the gun).
-            body.SetPositionAndRotation(Feet(), transform.rotation);
+            bool riding = RideableHorse.IsRiding;
+            bool acting = PlayerBodyAnimation.IsActing();
+            bool throwing = PlayerBodyAnimation.ThrowTime >= 0f;
+            float fullTarget = PlayerMove.IsCrouching || riding || (acting && !throwing)
+                ? 1f : DirectionalPoseWeight(localVelocity);
+            bool weapon = !riding && (PlayerShotgun.IsEquipped ||
+                (Inventory.AxeInHand && AxeSwing.HasAxe));
+            float upperTarget = weapon || riding || acting || CarcassBackCarry.IsCarrying ||
+                InventoryWorldDrop.CollectingWood ? 1f : 0f;
+            var survival = HuntingGame.Survival.SurvivalStats.Current;
+            if (survival != null)
+                upperTarget = Mathf.Max(upperTarget, Mathf.Max(survival.Fatigue01, survival.Shiver01));
+            float blend = 1f - Mathf.Exp(-12f * Time.deltaTime);
+            fullPoseWeight = Mathf.Lerp(fullPoseWeight, fullTarget, blend);
+            upperPoseWeight = Mathf.Lerp(upperPoseWeight, upperTarget, blend);
+            relaxedCrouchWeight = Mathf.Lerp(relaxedCrouchWeight,
+                PlayerMove.IsCrouching && !riding && !acting ? 1f : 0f, blend);
+
+            // Keep the clip's spine twist and shoulder rhythm under a two-handed carry.
+            float torsoWeight = upperPoseWeight;
+            if (weapon && Inventory.AxeInHand && !PlayerShotgun.IsEquipped && !acting && !InventoryWorldDrop.CollectingWood)
+            {
+                float gait = Mathf.Clamp01(new Vector2(localVelocity.x, localVelocity.z).magnitude / PlayerMove.WalkSpeed);
+                torsoWeight *= 1f - gait;
+                if (survival != null) torsoWeight = Mathf.Max(torsoWeight, Mathf.Max(survival.Fatigue01, survival.Shiver01));
+            }
             to.GetHumanPose(ref own);
             for (int i = 0; i < own.muscles.Length && i < pose.muscles.Length; i++)
-                if (upper[i])
-                    own.muscles[i] = pose.muscles[i];
+            {
+                float weight = armMuscles[i] ? upperPoseWeight :
+                    upper[i] ? Mathf.Max(fullPoseWeight, torsoWeight) : fullPoseWeight;
+                own.muscles[i] = Mathf.Lerp(own.muscles[i], pose.muscles[i], weight);
+            }
+            own.bodyPosition = Vector3.Lerp(own.bodyPosition, pose.bodyPosition, fullPoseWeight);
+            own.bodyRotation = Quaternion.Slerp(own.bodyRotation, pose.bodyRotation, fullPoseWeight);
+            // HumanPose uses center of mass. Moving both arms can rotate and move the
+            // pelvis during conversion even though the feet are playing the idle clip.
+            Vector3 gaitPelvis = dstPelvis.position;
+            Quaternion gaitRotation = dstPelvis.rotation;
             to.SetHumanPose(ref own);
-            body.SetPositionAndRotation(Feet(), transform.rotation);
-            StandOnGround();
-            FollowHands();
-            HideOldRig();
-            return;
+            if (weapon || throwing)
+                dstPelvis.SetPositionAndRotation(Vector3.Lerp(gaitPelvis, dstPelvis.position, fullPoseWeight),
+                    Quaternion.Slerp(gaitRotation, dstPelvis.rotation, fullPoseWeight));
         }
+        else
+            to.SetHumanPose(ref pose);
 
-        // Crouching (no crouch clip in the pack): copy the whole pose from the old rig.
+        // HumanPose stores root-space body translation; keep the visual anchored to the capsule.
         body.SetPositionAndRotation(Feet(), transform.rotation);
-        to.SetHumanPose(ref pose);
+        ApplyRelaxedCrouchArms();
         StandOnGround();
         FollowHands();
-
-        // Leg lengths differ between the two rigs, so the copied hips left the new body sunk into
-        // the ground. Stand its lowest foot exactly where the old rig's lowest foot is.
-
         HideOldRig();
     }
 
-    // The pack model's pivot is not exactly at its soles: put the lowest foot on the capsule bottom.
+    void ApplyRelaxedCrouchArms()
+    {
+        if (moves == null || RideableHorse.IsRiding || PlayerBodyAnimation.IsActing()) return;
+        // Keep the mocap's relaxed palms while bringing hanging arms slightly forward of the
+        // leaned torso. Weapon, carry and interaction arm poses remain authoritative.
+        float weight = relaxedCrouchWeight * (1f - upperPoseWeight);
+        if (weight <= 0.001f) return;
+        Quaternion forward = Quaternion.AngleAxis(-15f * weight, transform.right);
+        if (dstLeftUpper != null) dstLeftUpper.rotation = forward * dstLeftUpper.rotation;
+        if (dstRightUpper != null) dstRightUpper.rotation = forward * dstRightUpper.rotation;
+    }
+
+    // Foot joints sit above the boot soles. Correct only a grounded body, never an airborne tuck
+    // or a seated rider, and include the measured sole depth instead of sinking the boots.
     void StandOnGround()
     {
-        float low = Lowest(dstFeet);
+        if (RideableHorse.IsRiding || (controller != null && !controller.isGrounded))
+            return;
+        float low = LowestContact();
+        if (float.IsPositiveInfinity(low))
+            low = Lowest(dstFeet) - soleBelowFoot;
         if (float.IsPositiveInfinity(low))
             return;
-        body.position += Vector3.up * (Feet().y + 0.04f - low);
+        body.position += Vector3.up * (Feet().y + 0.015f - low);
+    }
+
+    static bool IsArmMuscle(string name) => name.Contains("Shoulder") || name.Contains("Arm") ||
+        name.Contains("Hand") || name.Contains("Finger") || name.Contains("Thumb") ||
+        name.Contains("Index") || name.Contains("Middle") || name.Contains("Ring") ||
+        name.Contains("Little");
+
+    struct SoleContact
+    {
+        public Transform bone0, bone1, bone2, bone3;
+        public Vector3 local0, local1, local2, local3;
+        public BoneWeight weights;
+        public long key;
+
+        public Vector3 Position()
+        {
+            Vector3 p = Vector3.zero;
+            if (bone0 != null && weights.weight0 > 0f) p += bone0.TransformPoint(local0) * weights.weight0;
+            if (bone1 != null && weights.weight1 > 0f) p += bone1.TransformPoint(local1) * weights.weight1;
+            if (bone2 != null && weights.weight2 > 0f) p += bone2.TransformPoint(local2) * weights.weight2;
+            if (bone3 != null && weights.weight3 > 0f) p += bone3.TransformPoint(local3) * weights.weight3;
+            return p;
+        }
+    }
+
+    float LowestContact()
+    {
+        float low = float.PositiveInfinity;
+        for (int i = 0; i < soleContacts.Length; i++)
+            low = Mathf.Min(low, soleContacts[i].Position().y);
+        return low;
+    }
+
+    static SoleContact[] CacheSoleContacts(Transform[] feet, Transform root)
+    {
+        // Keep the extrema in 26 directions for each foot/toe. These small support hulls move
+        // with the original skin weights, including toe flex, without baking a mesh every frame.
+        const int directions = 26;
+        var best = new float[feet.Length * directions];
+        var contacts = new SoleContact[best.Length];
+        var found = new bool[best.Length];
+        for (int i = 0; i < best.Length; i++) best[i] = float.NegativeInfinity;
+        int skinIndex = 0;
+        foreach (SkinnedMeshRenderer skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+        {
+            skinIndex++;
+            Mesh mesh = skin.sharedMesh;
+            if (!skin.enabled || mesh == null || !mesh.isReadable) continue;
+            Vector3[] vertices = mesh.vertices;
+            BoneWeight[] weights = mesh.boneWeights;
+            Matrix4x4[] bind = mesh.bindposes;
+            Transform[] bones = skin.bones;
+            if (weights.Length != vertices.Length || bind.Length != bones.Length) continue;
+            for (int v = 0; v < vertices.Length; v++)
+            {
+                BoneWeight w = weights[v];
+                int dominant = w.boneIndex0;
+                float largest = w.weight0;
+                if (w.weight1 > largest) { dominant = w.boneIndex1; largest = w.weight1; }
+                if (w.weight2 > largest) { dominant = w.boneIndex2; largest = w.weight2; }
+                if (w.weight3 > largest) dominant = w.boneIndex3;
+                if (dominant < 0 || dominant >= bones.Length) continue;
+                int foot = System.Array.IndexOf(feet, bones[dominant]);
+                if (foot < 0 || feet[foot] == null) continue;
+                var sample = new SoleContact
+                {
+                    bone0 = bones[w.boneIndex0], bone1 = bones[w.boneIndex1],
+                    bone2 = bones[w.boneIndex2], bone3 = bones[w.boneIndex3],
+                    local0 = bind[w.boneIndex0].MultiplyPoint3x4(vertices[v]),
+                    local1 = bind[w.boneIndex1].MultiplyPoint3x4(vertices[v]),
+                    local2 = bind[w.boneIndex2].MultiplyPoint3x4(vertices[v]),
+                    local3 = bind[w.boneIndex3].MultiplyPoint3x4(vertices[v]),
+                    weights = w, key = ((long)skinIndex << 32) | (uint)v,
+                };
+                Vector3 local = feet[foot].InverseTransformPoint(sample.Position());
+                int direction = 0;
+                for (int x = -1; x <= 1; x++)
+                for (int y = -1; y <= 1; y++)
+                for (int z = -1; z <= 1; z++)
+                {
+                    if (x == 0 && y == 0 && z == 0) continue;
+                    int index = foot * directions + direction++;
+                    float dot = Vector3.Dot(local, new Vector3(x, y, z));
+                    if (dot <= best[index]) continue;
+                    best[index] = dot;
+                    contacts[index] = sample;
+                    found[index] = true;
+                }
+            }
+        }
+        var result = new System.Collections.Generic.List<SoleContact>();
+        var unique = new System.Collections.Generic.HashSet<long>();
+        for (int i = 0; i < contacts.Length; i++)
+            if (found[i] && unique.Add(contacts[i].key)) result.Add(contacts[i]);
+        return result.ToArray();
+    }
+
+    static float SoleBelowFoot(Transform[] feet, Transform root)
+    {
+        float joints = Lowest(feet);
+        if (float.IsPositiveInfinity(joints)) return 0f;
+        float sole = float.PositiveInfinity;
+        Mesh baked = new Mesh();
+        try
+        {
+            foreach (SkinnedMeshRenderer skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+            {
+                if (!skin.enabled || skin.sharedMesh == null) continue;
+                skin.BakeMesh(baked);
+                foreach (Vector3 vertex in baked.vertices)
+                    sole = Mathf.Min(sole, skin.transform.TransformPoint(vertex).y);
+            }
+        }
+        finally
+        {
+            if (Application.isPlaying) Destroy(baked);
+            else DestroyImmediate(baked);
+        }
+        return float.IsPositiveInfinity(sole) ? 0f : Mathf.Clamp(joints - sole, 0f, 0.25f);
     }
 
     // The held gun is placed by the old rig's hand; carry it over to the new body's hand.
     void FollowHands()
     {
-        if (dstHand == null || srcHand == null)
-            return;
-        // The axe attaches directly to the visible palm after this retarget pass.
-        Transform gun = PlayerShotgun.Instance != null ? PlayerShotgun.Instance.HandGun : null;
-        if (gun == null || !gun.gameObject.activeInHierarchy)
-            return;
-        gun.position += dstHand.position - srcHand.position;
+        var playerGun = PlayerShotgun.Instance;
+        Transform gun = playerGun != null ? playerGun.HandGun : null;
+        if (gun == null || !gun.gameObject.activeInHierarchy || dstRightUpper == null ||
+            RideableHorse.IsRiding || CarcassBackCarry.IsCarrying) return;
+
+        // Transfer the prop layout from the source shoulder before fitting either wrist.
+        gun.position += dstRightUpper.position - playerGun.ThirdPersonAnchor;
+        playerGun.GetGripTargets(out Vector3 right, out Vector3 left);
+        if (dstLeftUpper != null && dstLeftLower != null && dstLeftHand != null)
+        {
+            float reach = Vector3.Distance(dstLeftUpper.position, dstLeftLower.position)
+                + Vector3.Distance(dstLeftLower.position, dstLeftHand.position) - 0.01f;
+            Vector3 toGrip = left - dstLeftUpper.position;
+            if (reach > 0f && toGrip.magnitude > reach)
+            {
+                Vector3 shift = Vector3.ClampMagnitude(toGrip.normalized * reach - toGrip, 0.10f);
+                gun.position += shift;
+                left += shift;
+                right += shift;
+            }
+        }
+        FitWeaponHand(dstRightUpper, dstRightLower, dstHand, right, transform.right * 0.6f - transform.up);
+        FitWeaponHand(dstLeftUpper, dstLeftLower, dstLeftHand, left, -transform.right * 0.6f - transform.up);
+    }
+
+    static void FitWeaponHand(Transform upper, Transform lower, Transform hand, Vector3 target, Vector3 elbowHint)
+    {
+        if (hand == null) return;
+        Quaternion palm = hand.rotation;
+        CarcassBackCarry.SolveArm(upper, lower, hand, target, elbowHint, 1f);
+        hand.rotation = palm;
     }
 
     void HideOldRig()
@@ -233,7 +454,8 @@ public class SurvivalistBody : MonoBehaviour
         }
     }
 
-    Transform srcHand, dstHand;
+    Transform dstPelvis, dstRightLower, dstHand;
+    Transform dstLeftUpper, dstLeftLower, dstLeftHand, dstRightUpper;
     Transform[] srcFeet = System.Array.Empty<Transform>();
     Transform[] dstFeet = System.Array.Empty<Transform>();
 

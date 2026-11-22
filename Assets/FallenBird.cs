@@ -6,6 +6,7 @@ public class FallenBird : MonoBehaviour
     public float spoilSeconds = 75f;
 
     int meat;
+    public MeatSource meatSource;
     Rigidbody body;
     Transform wingLeft;
     Transform wingRight;
@@ -14,9 +15,10 @@ public class FallenBird : MonoBehaviour
     Vector3 restPos;
     Transform player;
 
-    public void Begin(int meatAmount, Vector3 shotDirection)
+    public void Begin(int meatAmount, Vector3 shotDirection, MeatSource source = default)
     {
         meat = Mathf.Max(1, meatAmount);
+        meatSource = source;
         if (Inventory.Instance != null)
             spoilSeconds = Inventory.Instance.meatSpoilSeconds;
 
@@ -120,7 +122,7 @@ public class FallenBird : MonoBehaviour
         if (Inventory.Instance == null || Inventory.IsOpen)
             return;
 
-        int collected = Inventory.Instance.CollectItem("RawMeat", meat);
+        int collected = Inventory.Instance.CollectItem("RawMeat", meat, meatSource);
         if (collected <= 0) return;
         meat -= collected;
         Inventory.Instance.ShowNotice("+" + collected + " meat  from the bird");

@@ -10,6 +10,7 @@ public class HarvestableTree : MonoBehaviour
     [Min(1)] public int hitsToSplitLog = 3;
     int hits;
     bool chopped, fallen;
+    public bool HasCuts => cuts.Count != 0 || fallen || chopped;
     public bool CanBeChopped => isActiveAndEnabled && !chopped;
     float cutHeight;
     Vector3 cutDirection, logStart, logEnd;
@@ -53,8 +54,11 @@ public class HarvestableTree : MonoBehaviour
             Screen.height * 0.5f + 90f * ScreenText.Scale);
     }
 
-    public static HarvestableTree AimedTree()
+    public static HarvestableTree AimedTree() => AimedTree(out _);
+
+    public static HarvestableTree AimedTree(out RaycastHit contact)
     {
+        contact = default;
         Transform player = PlayerView.Body();
         float nearest = 2.2f;
         HarvestableTree best = null;
@@ -63,6 +67,7 @@ public class HarvestableTree : MonoBehaviour
             if (player != null && (hit.transform == player || hit.transform.IsChildOf(player))) continue;
             if (hit.distance > nearest) continue;
             nearest = hit.distance;
+            contact = hit;
             best = hit.collider.GetComponentInParent<HarvestableTree>();
         }
         return best != null && best.CanBeChopped && nearest <= best.chopRange ? best : null;

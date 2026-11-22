@@ -166,6 +166,68 @@ public class AxeChoppingTests
     }
 
     [Test]
+    public void EndOfStrokeCutsTheReachableTrunkWhenTheAnimatedArcMisses()
+    {
+        WithReadyPlayer(camera =>
+        {
+            Assert.IsTrue(axe.StartChopping(lockedTree));
+            Set(axe, "sessionSwing", true);
+            Set(axe, "swingTarget", lockedTree);
+            typeof(AxeSwing).GetMethod("TryAimedCut", Private).Invoke(axe, null);
+            Assert.AreEqual(1, CutCount(lockedTree));
+            camera.transform.rotation = Quaternion.LookRotation(Vector3.right);
+            Assert.IsNull(HarvestableTree.AimedTree());
+        });
+    }
+
+    [Test]
+    public void NearbyTerrainTreeKeepsItsNotchAfterLeavingAndReturning()
+    {
+        WithReadyPlayer(camera =>
+        {
+            var data = new TerrainData { heightmapResolution = 33, size = new Vector3(16f, 10f, 16f) };
+            GameObject tile = Terrain.CreateTerrainGameObject(data);
+            GameObject forest = new GameObject("Harvestable forest test");
+            TerrainData runtime = null;
+            try
+            {
+                GameObject prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/RPGPP_LT/Prefabs/Nature/Vegetation/Trees/rpgpp_lt_tree_01.prefab");
+                data.treePrototypes = new[] { new TreePrototype { prefab = prefab } };
+                data.SetTreeInstances(new[] { new TreeInstance { prototypeIndex = 0,
+                    position = new Vector3(0.5f, 0f, 0.5f), heightScale = 1f, widthScale = 1f,
+                    color = Color.white, lightmapColor = Color.white } }, true);
+                Vector3 trunk = origin + Vector3.right;
+                tile.transform.position = trunk - new Vector3(8f, 0f, 8f);
+                WorldLife life = forest.AddComponent<WorldLife>();
+                Terrain terrain = tile.GetComponent<Terrain>();
+                typeof(WorldLife).GetMethod("Populate", Private).Invoke(life, new object[] { terrain, null, origin });
+                runtime = terrain.terrainData;
+                MethodInfo refresh = typeof(WorldLife).GetMethod("RefreshChoppableTrees", Private);
+                refresh.Invoke(life, new object[] { origin });
+                HarvestableTree tree = forest.GetComponentInChildren<HarvestableTree>();
+                Assert.IsNotNull(tree);
+                Assert.IsNotNull(tree.GetComponentInChildren<Collider>());
+                Assert.AreEqual(0f, runtime.GetTreeInstance(0).heightScale);
+                tree.ChopAt(trunk, Vector3.left);
+                Assert.IsTrue(tree.HasCuts);
+                refresh.Invoke(life, new object[] { origin + Vector3.forward * 25f });
+                refresh.Invoke(life, new object[] { origin });
+                Assert.AreSame(tree, forest.GetComponentInChildren<HarvestableTree>());
+                Assert.AreEqual(1, CutCount(tree));
+                Assert.AreEqual(1f, data.GetTreeInstance(0).heightScale);
+            }
+            finally
+            {
+                Object.DestroyImmediate(forest);
+                Object.DestroyImmediate(tile);
+                if (runtime != null && runtime != data) Object.DestroyImmediate(runtime);
+                Object.DestroyImmediate(data);
+            }
+        });
+    }
+
+    [Test]
     public void EChopping_RejectsNoTargetWithoutStartingAnAction()
     {
         Assert.IsFalse(axe.StartChopping(null));

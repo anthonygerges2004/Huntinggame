@@ -155,9 +155,19 @@ public class FieldChallenges : MonoBehaviour
                     { ActiveIndex = i; Posts[i].progress = 0; Posts[i].species.Clear(); remaining = Duration; Notice(Posts[i].objective + " — " + Posts[i].reward); break; }
         }
         SurvivalStats stats = SurvivalStats.Current;
+        if (key.lKey.wasPressedThisFrame && WaterBottles > 0)
+        {
+            Campfire fire = Campfire.Instance;
+            if (fire != null && fire.isLit && fire.TryExtinguish(PlayerView.AimRay(), 2.2f, "You poured water on the campfire."))
+                WaterBottles--;
+            else if (stats != null && stats.Water01 < .999f)
+            {
+                WaterBottles--;
+                stats.Drink(.4f);
+                Notice("Drank a reward water bottle: +40 water.");
+            }
+        }
         if (stats == null) return;
-        if (key.lKey.wasPressedThisFrame && WaterBottles > 0 && stats.Water01 < .999f)
-        { WaterBottles--; stats.Drink(.4f); Notice("Drank a reward water bottle: +40 water."); }
         if (key.oKey.wasPressedThisFrame && HeatPacks > 0 && stats.Warmth01 < .999f)
         { HeatPacks--; stats.Warm(.35f); Notice("Used a reward heat pack: +35 warmth."); }
     }

@@ -4,9 +4,11 @@ using UnityEngine.InputSystem;
 [DefaultExecutionOrder(-50)]
 public class PlayerMove : MonoBehaviour
 {
-    public float speed = 5f;
-    public float runSpeed = 8.5f;
-    public float crouchSpeed = 2f;
+    public const float WalkSpeed = 2f;
+    public const float RunSpeed = 6f;
+    public float speed = WalkSpeed;
+    public float runSpeed = RunSpeed;
+    public float crouchSpeed = 0.8f;
     public float jumpHeight = 1.4f;
     public float mouseSensitivity = 0.15f;
     public float gravity = -20f;

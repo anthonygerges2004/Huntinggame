@@ -33,6 +33,7 @@ public class AxeSwing : MonoBehaviour
     Vector3 restPos;
     Quaternion restRot;
     bool swinging;
+    bool releasePending;
     public bool IsSwinging => swinging;
     public bool IsChopping => repeatChop;
     bool repeatChop;
@@ -45,6 +46,7 @@ public class AxeSwing : MonoBehaviour
     public Transform bladeContact;
     bool treeContact;
     bool strikeActive;
+    const string FireHitNotice = "Your axe put out the campfire.";
     Vector3 chopPose;
     Vector3 previousBlade;
     Transform measuredAxe;
@@ -83,6 +85,8 @@ public class AxeSwing : MonoBehaviour
             if (swinging)
             {
                 StopAllCoroutines();
+                releasePending = false;
+                PlayerBodyAnimation.SetThrowTime(-1f);
                 swinging = false;
                 strikeActive = false;
                 sessionSwing = false;
@@ -183,6 +187,8 @@ public class AxeSwing : MonoBehaviour
         if (Instance != this) return;
         StopChopping();
         StopAllCoroutines();
+        releasePending = false;
+        PlayerBodyAnimation.SetThrowTime(-1f);
         swinging = strikeActive = sessionSwing = false;
         swingTarget = null;
         PlayerBodyAnimation.EndChop();
@@ -193,6 +199,12 @@ public class AxeSwing : MonoBehaviour
     void LateUpdate()
     {
         if (Instance != this || !swinging) return;
+        if (releasePending)
+        {
+            releasePending = false;
+            ReleaseAxe();
+            return;
+        }
         if (strikeActive) TryTreeContact();
         else previousBlade = BladePoint();
     }
@@ -223,6 +235,11 @@ public class AxeSwing : MonoBehaviour
         strikeActive = true;
         GameAudio.AxeWhoosh();
         yield return ChopBlend(cock, raised, bite, contact, PlayerBodyAnimation.ChopStrike, true, raisedPose, hitPose);
+        Campfire fire = Campfire.Instance;
+        if (!treeContact && !sessionSwing && fire != null && fire.isLit)
+            treeContact = fire.TryExtinguish(PlayerView.AimRay(), 2.2f, FireHitNotice);
+        if (!treeContact && (!sessionSwing || repeatChop))
+            TryAimedCut();
         strikeActive = false;
         // Preserve the pose at contact: recovery cannot jump to the end of a missed swing.
         Quaternion stoppedRotation = transform.localRotation;
@@ -298,14 +315,24 @@ public class AxeSwing : MonoBehaviour
             }
         }
 
-        // Trees are cut only by the blade sweep, never by a crosshair fallback.
+
+    }
+
+    // At the end of the stroke, resolve the interaction the prompt offered. The
+    // rendered arc differs between cameras; both use the same reachable, unobstructed notch.
+    void TryAimedCut()
+    {
+        HarvestableTree tree = HarvestableTree.AimedTree(out RaycastHit hit);
+        if (tree == null || (sessionSwing && tree != swingTarget)) return;
+        tree.ChopAt(hit.point, hit.normal);
+        treeContact = true;
     }
 
     Vector3 BladePoint()
     {
-        if (bladeContact != null) return bladeContact.position;
         if (CameraViewSwitcher.Instance != null && !CameraViewSwitcher.Instance.IsFirstPerson && HandAxeGrip.Instance != null)
             return HandAxeGrip.Instance.BladeWorldPoint;
+        if (bladeContact != null) return bladeContact.position;
         Transform axe = HeldVisual();
         if (measuredAxe != axe)
         {
@@ -341,6 +368,17 @@ public class AxeSwing : MonoBehaviour
         Vector3 blade = BladePoint();
         Transform owner = PlayerView.Body();
         bool contact = TryBladeSurface(previousBlade, blade, owner, transform, out RaycastHit closest);
+        Campfire fire = Campfire.Instance;
+        if (!sessionSwing && fire != null && fire.isLit && previousBlade != blade)
+        {
+            Vector3 stroke = blade - previousBlade;
+            float reach = contact ? closest.distance : stroke.magnitude;
+            if (fire.TryExtinguish(new Ray(previousBlade, stroke), reach, FireHitNotice))
+            {
+                treeContact = true;
+                return;
+            }
+        }
         previousBlade = blade;
         if (!contact) return;
         // The nearest solid object blocks the swing, even when it is not a tree.
@@ -390,14 +428,44 @@ public class AxeSwing : MonoBehaviour
     IEnumerator Throw()
     {
         swinging = true;
-        PlayerBodyAnimation.PlayThrow();
-        Vector3 backOffset = windUpOffset;
-        float backAngle = windUpAngle;
-        yield return Blend(0f, Vector3.zero, backAngle, backOffset, PlayerBodyAnimation.ThrowCock);
-        yield return new WaitForSeconds(PlayerBodyAnimation.ThrowHold);
-        float throwAngle = strikeAngle * 0.45f;
-        yield return Blend(backAngle, backOffset, throwAngle, strikeOffset * 0.5f, PlayerBodyAnimation.ThrowSnap);
+        float elapsed = 0f;
+        while (elapsed < PlayerBodyAnimation.ThrowRelease)
+        {
+            PoseThrow(elapsed);
+            yield return null;
+            elapsed = Mathf.Min(elapsed + Time.deltaTime, PlayerBodyAnimation.ThrowRelease);
+        }
+        // Sample the exact release pose even if a slow frame spans the release instant.
+        PoseThrow(elapsed);
+        releasePending = true;
+        while (releasePending) yield return null;
+        float end = PlayerBodyAnimation.ThrowCock + PlayerBodyAnimation.ThrowHold
+            + PlayerBodyAnimation.ThrowSnap + PlayerBodyAnimation.ThrowRecover;
+        while (elapsed < end)
+        {
+            elapsed += Time.deltaTime;
+            PlayerBodyAnimation.SetThrowTime(elapsed);
+            yield return null;
+        }
+        PlayerBodyAnimation.SetThrowTime(-1f);
+        transform.localRotation = restRot;
+        transform.localPosition = restPos;
+        swinging = false;
+    }
 
+    void PoseThrow(float elapsed)
+    {
+        PlayerBodyAnimation.SetThrowTime(elapsed);
+        float windup = Mathf.SmoothStep(0f, 1f, elapsed / PlayerBodyAnimation.ThrowCock);
+        float drive = Mathf.SmoothStep(0f, 1f, (elapsed - PlayerBodyAnimation.ThrowCock
+            - PlayerBodyAnimation.ThrowHold) / PlayerBodyAnimation.ThrowSnap);
+        float angle = Mathf.Lerp(windUpAngle * windup, strikeAngle * 0.45f, drive);
+        transform.localRotation = restRot * Quaternion.Euler(angle, 0f, 0f);
+        transform.localPosition = restPos + Vector3.Lerp(windUpOffset * windup, strikeOffset * 0.5f, drive);
+    }
+
+    void ReleaseAxe()
+    {
         Transform held = HeldVisual();
         Vector3 origin = held.position;
         Quaternion rot = held.rotation;
@@ -438,17 +506,14 @@ public class AxeSwing : MonoBehaviour
 
         // Release from the palm without a visible forward teleport.
         flying.transform.SetPositionAndRotation(origin, rot);
-        thrown.Launch(throwDir * throwSpeed, throwRight * -throwSpin);
+        thrown.Launch(throwDir * throwSpeed, throwRight * throwSpin);
 
+        if (HandAxeGrip.Instance != null) SetRenderers(HandAxeGrip.Instance.gameObject, false);
         SetHeldVisible(false);
         HasAxe = false;
         if (Inventory.Instance != null)
             Inventory.Instance.ShowNotice("Axe thrown. Walk over it to pick it up.");
 
-        transform.localRotation = restRot;
-        transform.localPosition = restPos;
-        yield return new WaitForSeconds(PlayerBodyAnimation.ThrowRecover);
-        swinging = false;
     }
 
     Transform HeldVisual()
@@ -502,17 +567,4 @@ public class AxeSwing : MonoBehaviour
             renderers[i].enabled = visible;
     }
 
-    IEnumerator Blend(float a0, Vector3 o0, float a1, Vector3 o1, float time)
-    {
-        for (float t = 0f; t < 1f; t += Time.deltaTime / time)
-        {
-            bool striking = a0 == windUpAngle && a1 == strikeAngle;
-            float s = striking ? t * t : Mathf.SmoothStep(0f, 1f, t);
-            transform.localRotation = restRot * Quaternion.Euler(Mathf.Lerp(a0, a1, s), 0f, 0f);
-            transform.localPosition = restPos + Vector3.Lerp(o0, o1, s);
-            yield return null;
-        }
-        transform.localRotation = restRot * Quaternion.Euler(a1, 0f, 0f);
-        transform.localPosition = restPos + o1;
-    }
 }
