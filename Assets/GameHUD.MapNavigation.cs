@@ -128,6 +128,7 @@ public partial class GameHUD
             foreach (var post in FieldChallenges.Instance.Posts)
                 AddMapLocation(post.position, post.title + (post.complete ? " [DONE]" : " [K]"), post.complete ? GoodColor : Gold);
         if (CastleMarket.TryGetCenter(out Vector3 castle)) AddMapLocation(castle, "Castle market", Gold);
+        foreach (HorseTackShop saddler in FindObjectsByType<HorseTackShop>()) AddMapLocation(saddler.transform.position, "Saddler", Gold);
         foreach (Trader trader in FindObjectsByType<Trader>()) AddMapLocation(trader.transform.position, "Camp / trader", new Color(.95f, .65f, .35f));
         foreach (FishingSpot spot in FindObjectsByType<FishingSpot>()) AddMapLocation(spot.transform.position, "Fishing", WaterColor);
         if (MountainHermit.Instance != null) AddMapLocation(MountainHermit.Instance.transform.position, "Hermit", TextMain);

@@ -106,6 +106,156 @@ public class PlayerCharacterAnimationTests
     }
 
     [Test]
+    public void Riding_SeatStaysOnTheAnimatedBackAtEachGait()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ithappy/Animals_FREE/Prefabs/Horse_001.prefab");
+        var horse = Object.Instantiate(prefab);
+        var mesh = new Mesh();
+        try
+        {
+            var mount = horse.AddComponent<RideableHorse>();
+            typeof(RideableHorse).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(mount, null);
+            var animator = horse.GetComponent<Animator>();
+            animator.Rebind();
+            var skin = horse.GetComponentInChildren<SkinnedMeshRenderer>();
+            var surface = skin.gameObject.AddComponent<MeshCollider>();
+            foreach (Vector2 gait in new[] { Vector2.zero, Vector2.right, Vector2.one })
+            {
+                animator.SetFloat("Vert", gait.x);
+                animator.SetFloat("State", gait.y);
+                for (int phase = 0; phase < 4; phase++)
+                {
+                    animator.Play("Base Layer.Blend Tree", 0, phase / 4f);
+                    animator.Update(0f);
+                    skin.BakeMesh(mesh);
+                    surface.sharedMesh = null;
+                    surface.sharedMesh = mesh;
+                    Ray ray = new Ray(mount.SeatPosition + Vector3.up, Vector3.down);
+                    Assert.IsTrue(surface.Raycast(ray, out RaycastHit hit, 2f));
+                    Assert.AreEqual(hit.point.y, mount.SeatPosition.y, 0.055f, $"Gait {gait}, phase {phase}");
+                }
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(horse);
+            Object.DestroyImmediate(mesh);
+        }
+    }
+
+    [Test]
+    public void Riding_LongGallopSpendsOnlyTheMountedHorsesStamina()
+    {
+        var first = new GameObject("First horse").AddComponent<RideableHorse>();
+        var second = new GameObject("Second horse").AddComponent<RideableHorse>();
+        var player = new GameObject("Rider").AddComponent<PlayerMove>();
+        bool moving = PlayerMove.IsMoving, sprinting = PlayerMove.IsSprinting, crouching = PlayerMove.IsCrouching;
+        float noise = PlayerMove.SurfaceNoise;
+        float riderStamina = PlayerMove.Stamina01;
+        try
+        {
+            const BindingFlags lifecycle = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(RideableHorse).GetMethod("Awake", lifecycle).Invoke(first, null);
+            typeof(RideableHorse).GetMethod("Awake", lifecycle).Invoke(second, null);
+            first.Mount(player);
+            for (int i = 0; i < 90; i++)
+                first.Drive(Vector2.up, true, 1f);
+            Assert.AreEqual(0.5f, first.Stamina01, 0.001f);
+            Assert.IsTrue(PlayerMove.IsMovingFast);
+            Assert.IsFalse(PlayerMove.IsSprinting);
+            Assert.AreEqual(riderStamina, PlayerMove.Stamina01);
+
+            first.Dismount();
+            second.Mount(player);
+            Assert.AreEqual(1f, second.Stamina01);
+            second.Dismount();
+            first.Mount(player);
+            Assert.AreEqual(0.5f, first.Stamina01, 0.001f);
+            first.Drive(Vector2.up, true, 91f);
+            first.Drive(Vector2.up, true, 1f);
+            Assert.AreEqual(0f, first.GallopBlend);
+            first.Drive(Vector2.zero, false, 12f);
+            first.Drive(Vector2.up, true, 1f);
+            Assert.AreEqual(1f, first.GallopBlend);
+            first.Drive(Vector2.up, false, 60f);
+            Assert.AreEqual(1f, first.Stamina01);
+        }
+        finally
+        {
+            if (RideableHorse.IsRiding) RideableHorse.Mounted.Dismount();
+            Object.DestroyImmediate(first.gameObject);
+            Object.DestroyImmediate(second.gameObject);
+            Object.DestroyImmediate(player.gameObject);
+            PlayerMove.SetGait(moving, sprinting, crouching, noise);
+        }
+    }
+
+    [Test]
+    public void Riding_SteersBacksUpAndKeepsTheMountedGaitThroughTheGrazingUpdate()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ithappy/Animals_FREE/Prefabs/Horse_001.prefab");
+        var horse = Object.Instantiate(prefab);
+        var player = new GameObject("Rider", typeof(CharacterController), typeof(PlayerMove));
+        bool wasMoving = PlayerMove.IsMoving, wasSprinting = PlayerMove.IsSprinting, wasCrouching = PlayerMove.IsCrouching;
+        float noise = PlayerMove.SurfaceNoise;
+        try
+        {
+            horse.transform.localScale = Vector3.one * 1.65f;
+            var grazer = horse.AddComponent<AmbientCreature>();
+            const BindingFlags lifecycle = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(AmbientCreature).GetMethod("Start", lifecycle).Invoke(grazer, null);
+            var mount = horse.GetComponent<RideableHorse>();
+            typeof(RideableHorse).GetMethod("Awake", lifecycle).Invoke(mount, null);
+            var animator = horse.GetComponent<Animator>();
+            animator.Rebind();
+            mount.Mount(player.GetComponent<PlayerMove>());
+            Vector3 start = horse.transform.position;
+            mount.Drive(Vector2.right, false, 0.25f);
+            Assert.AreEqual(30f, horse.transform.eulerAngles.y, 0.01f);
+            Assert.Less(Vector3.ProjectOnPlane(horse.transform.position - start, Vector3.up).magnitude, 0.001f);
+            mount.Drive(Vector2.down, true, 0.25f);
+            Assert.AreEqual(-mount.walkSpeed * 0.25f, Vector3.Dot(horse.transform.position - start, horse.transform.forward), 0.001f);
+            Assert.AreEqual(-1f, animator.GetFloat("PlaybackDirection"));
+
+            mount.Drive(Vector2.up, true, 0.25f);
+            Assert.Less(animator.GetFloat("State"), 1f, "Backing up should blend through walking speed before a gallop.");
+            mount.Drive(Vector2.up, true, 0.8f);
+            typeof(AmbientCreature).GetMethod("Update", lifecycle).Invoke(grazer, null);
+            Assert.AreEqual(1f, animator.GetFloat("Vert"));
+            Assert.AreEqual(1f, animator.GetFloat("State"));
+            Assert.AreEqual(1f, animator.GetFloat("PlaybackDirection"));
+            Assert.Greater(animator.speed, 1f);
+
+            animator.Play("Base Layer.Blend Tree", 0, 0f);
+            animator.Update(0f);
+            typeof(RideableHorse).GetMethod("LateUpdate", lifecycle).Invoke(mount, null);
+            float liftedSeat = mount.RiderLift;
+            animator.Play("Base Layer.Blend Tree", 0, 0.25f);
+            animator.Update(0f);
+            typeof(RideableHorse).GetMethod("LateUpdate", lifecycle).Invoke(mount, null);
+            Assert.Greater(liftedSeat - mount.RiderLift, 0.04f, "The rider should absorb the rise of the animated back.");
+
+            Vector3 seat = mount.SeatPosition;
+            var back = horse.transform.Find("Horse_001_rig/Root/spine.005/spine.006");
+            back.position += Vector3.up * 0.2f;
+            Vector3 riderPosition = player.transform.position;
+            typeof(RideableHorse).GetMethod("LateUpdate", lifecycle).Invoke(mount, null);
+            Assert.AreEqual(0.2f, mount.SeatPosition.y - seat.y, 0.001f);
+            Assert.AreEqual(0.2f, player.transform.position.y - riderPosition.y, 0.001f);
+            mount.Dismount();
+            Assert.IsTrue(player.GetComponent<CharacterController>().enabled);
+            Assert.IsFalse(grazer.PauseWander);
+            Assert.AreEqual(0f, animator.GetFloat("Vert"));
+        }
+        finally
+        {
+            Object.DestroyImmediate(horse);
+            Object.DestroyImmediate(player);
+            PlayerMove.SetGait(wasMoving, wasSprinting, wasCrouching, noise);
+        }
+    }
+
+    [Test]
     public void StrafeAndBackpedal_UseDirectionalStepsWithoutTurningTheBodyRoot()
     {
         Assert.AreEqual(0f, SurvivalistBody.DirectionalPoseWeight(Vector3.zero));

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 #if UNITY_EDITOR
@@ -17,20 +18,30 @@ public class RideableHorse : MonoBehaviour
     public float runSpeed = 7.5f;
     public float turnSpeed = 120f;
     public float gallopAnimSpeed = 1f;
+    [Min(1f)] public float gallopDurationSeconds = 180f;
+    [Min(1f)] public float staminaRecoverySeconds = 60f;
+
+    public float Stamina01 { get; private set; } = 1f;
+    bool winded;
+    float travelSpeed;
 
     const string HorsePrefabPath = "Assets/ithappy/Animals_FREE/Prefabs/Horse_001.prefab";
 
     static readonly int Vert = Animator.StringToHash("Vert");
     static readonly int State = Animator.StringToHash("State");
+    static readonly int PlaybackDirection = Animator.StringToHash("PlaybackDirection");
 
     AmbientCreature ambient;
     Animator animator;
     CharacterController controller;
     Transform saddle;
+    readonly HashSet<HorseTackShop.Gear> tack = new HashSet<HorseTackShop.Gear>();
+    static readonly string[] WrapBones = { "front_foot.L", "front_foot.R", "foot.L", "foot.R" };
     PlayerMove rider;
     CharacterController riderController;
     float animVert;
     float animState;
+    int lastDriveFrame = -1;
     static float nextLivestockScan;
 
     public static bool IsRiding => Mounted != null;
@@ -67,8 +78,55 @@ public class RideableHorse : MonoBehaviour
         go.AddComponent<RideableHorse>();
     }
 
-    public static float RideGait01 =>
-        Mounted != null ? Mounted.animVert : 0f;
+    public Vector3 SeatPosition => saddle.position + transform.up * (SeatPadding * transform.lossyScale.y);
+    float SeatPadding => (Wears(HorseTackShop.Gear.Saddle) ? 0.045f : 0f) + (Wears(HorseTackShop.Gear.Pad) ? 0.012f : 0f);
+
+    public bool Wears(HorseTackShop.Gear gear) => tack.Contains(gear);
+
+    internal string FitTack(HorseTackShop.Offer offer, Inventory inventory)
+    {
+        if (Wears(offer.gear)) return offer.label + " is already fitted to this horse.";
+        if (offer.model == null || offer.multiplier <= 1f || offer.coins <= 0 || saddle == null ||
+            (uint)offer.gear > (uint)HorseTackShop.Gear.Pad)
+            return "This item is unavailable.";
+
+        Transform[] anchors = { saddle };
+        if (offer.gear == HorseTackShop.Gear.Wraps)
+        {
+            Transform[] bones = GetComponentsInChildren<Transform>();
+            anchors = new Transform[WrapBones.Length];
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                string name = WrapBones[i];
+                anchors[i] = System.Array.Find(bones, bone => bone.name == name);
+                if (anchors[i] == null) return "These wraps do not fit this horse.";
+            }
+        }
+        if (inventory == null || !inventory.SpendCoins(offer.coins))
+            return "You need " + offer.coins + " coins for " + offer.label.ToLowerInvariant() + ".";
+
+        foreach (Transform anchor in anchors)
+        {
+            Transform model = Instantiate(offer.model, anchor, false).transform;
+            model.name = offer.label;
+            if (offer.gear == HorseTackShop.Gear.Wraps) model.localPosition = Vector3.up * 0.17f;
+        }
+        tack.Add(offer.gear);
+        if (ambient != null) ambient.RefreshRenderers();
+        switch (offer.gear)
+        {
+            case HorseTackShop.Gear.Saddle: gallopDurationSeconds *= offer.multiplier; break;
+            case HorseTackShop.Gear.Wraps: runSpeed *= offer.multiplier; break;
+            case HorseTackShop.Gear.Pad: staminaRecoverySeconds /= offer.multiplier; break;
+        }
+        return offer.label + " fitted. " + offer.Benefit + " for this horse.";
+    }
+    public float GallopBlend => animState;
+    public float WalkBlend => animVert * (1f - animState);
+    public float StrideAngle { get; private set; }
+    // The run clip raises the back twice per cycle. Flex over each rise and open the
+    // hip as the back drops, keeping a light seat above the saddle at a gallop.
+    public float RiderLift => animState * (0.045f + 0.025f * Mathf.Cos(2f * StrideAngle));
 
     public static bool BlocksAxeSwing()
     {
@@ -152,6 +210,14 @@ public class RideableHorse : MonoBehaviour
 
     void LateUpdate()
     {
+        if (lastDriveFrame != Time.frameCount)
+        {
+            if (rider != null)
+                ResetGait();
+            RecoverStamina(Time.deltaTime);
+        }
+        if (rider != null && animator != null && animator.isInitialized)
+            StrideAngle = Mathf.Repeat(animator.GetCurrentAnimatorStateInfo(0).normalizedTime, 1f) * (2f * Mathf.PI);
         SyncRiderTransform();
     }
 
@@ -180,8 +246,11 @@ public class RideableHorse : MonoBehaviour
         if (rider == null || saddle == null)
             return;
 
-        rider.transform.position = saddle.position + saddle.up * -0.92f + saddle.forward * 0.06f;
         rider.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        // The player's origin is at the capsule center. Place the feet relative to the seat.
+        Vector3 feetOffset = riderController == null ? Vector3.zero :
+            rider.transform.TransformVector(riderController.center - Vector3.up * (riderController.height * 0.5f));
+        rider.transform.position = SeatPosition - Vector3.up * 0.92f - feetOffset;
     }
 
     void EnsureSaddle()
@@ -194,23 +263,11 @@ public class RideableHorse : MonoBehaviour
         }
 
         saddle = new GameObject("Saddle").transform;
-        saddle.SetParent(transform, false);
-        float y = 1.15f;
-        Renderer[] renderers = GetComponentsInChildren<Renderer>();
-        if (renderers.Length > 0)
-        {
-            Bounds bounds = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++)
-            {
-                if (renderers[i] != null)
-                    bounds.Encapsulate(renderers[i].bounds);
-            }
-
-            y = bounds.max.y - transform.position.y - 0.08f;
-        }
-
-        saddle.localPosition = new Vector3(0f, y, -0.05f);
-        saddle.localRotation = Quaternion.identity;
+        Transform back = transform.Find("Horse_001_rig/Root/spine.005/spine.006");
+        saddle.SetParent(back != null ? back : transform, false);
+        // The horse rig's local Z points out through the back at the seat.
+        saddle.localPosition = back != null ? new Vector3(0f, -0.05f, 0.11f) : new Vector3(0f, 1.35f, -0.05f);
+        if (back != null) saddle.localRotation = Quaternion.LookRotation(Vector3.up, Vector3.forward);
     }
 
     void OnDisable()
@@ -284,59 +341,70 @@ public class RideableHorse : MonoBehaviour
         if (ambient != null)
             ambient.PauseWander = false;
 
-        SetHorseAnim(0f, 0f, false);
-        if (animator != null)
-            animator.speed = 1f;
+        ResetGait();
         rider = null;
         riderController = null;
         if (Mounted == this)
             Mounted = null;
     }
 
-    public void Drive(in Vector3 localMove, bool running)
+    public void Drive(Vector2 input, bool running, float deltaTime)
     {
         if (rider == null)
             return;
 
-        float planar = new Vector2(localMove.x, localMove.z).magnitude;
-        bool moving = planar > 0.05f;
-        float speed = running && moving ? runSpeed : walkSpeed;
-        float targetVert = moving ? (running ? 1f : 0.55f) : 0f;
-        float targetState = running && moving ? 1f : 0f;
-
-        if (moving)
+        bool galloping = running && input.y > 0f && !winded;
+        lastDriveFrame = Time.frameCount;
+        if (galloping)
         {
-            Vector3 dir = localMove;
-            dir.y = 0f;
-            dir.Normalize();
-            Quaternion face = Quaternion.LookRotation(dir, Vector3.up);
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, face, turnSpeed * Time.deltaTime);
+            Stamina01 = Mathf.Max(0f, Stamina01 - deltaTime / Mathf.Max(1f, gallopDurationSeconds));
+            winded = Stamina01 <= 0f;
         }
+        else
+            RecoverStamina(deltaTime);
 
-        Vector3 p = transform.position + transform.forward * (moving ? speed * Time.deltaTime : 0f);
+        float targetSpeed = input.y * (galloping ? runSpeed : walkSpeed);
+        float acceleration = galloping ? runSpeed * 1.6f : Mathf.Max(walkSpeed * 5f, runSpeed * 2f);
+        travelSpeed = Mathf.MoveTowards(travelSpeed, targetSpeed, deltaTime * acceleration);
+        transform.Rotate(0f, input.x * turnSpeed * deltaTime, 0f);
+        Vector3 p = transform.position + transform.forward * (travelSpeed * deltaTime);
         if (WorldGround.TryGetGround(p, out Vector3 g, out _))
             p.y = g.y;
         transform.position = p;
         SyncRiderTransform();
 
-        animVert = Mathf.MoveTowards(animVert, targetVert, Time.deltaTime * 4.5f);
-        animState = Mathf.MoveTowards(animState, targetState, Time.deltaTime * 4.5f);
-        SetHorseAnim(animVert, animState, running && moving);
-        PlayerMove.SetGait(moving, running && moving, false, 1.15f);
+        animVert = Mathf.Clamp01(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, walkSpeed));
+        animState = Mathf.InverseLerp(walkSpeed, runSpeed, travelSpeed);
+        SetHorseAnim();
+        PlayerMove.SetGait(animVert > 0.01f, false, false, 1.15f);
     }
 
-    void SetHorseAnim(float vert, float state, bool galloping)
+    void RecoverStamina(float deltaTime)
+    {
+        Stamina01 = Mathf.Min(1f, Stamina01 + deltaTime / Mathf.Max(1f, staminaRecoverySeconds));
+        if (Stamina01 >= 0.2f)
+            winded = false;
+    }
+
+    void SetHorseAnim()
     {
         if (animator == null || !animator.isActiveAndEnabled)
             return;
-        animator.speed = galloping ? gallopAnimSpeed : 1f;
-        animator.SetFloat(Vert, vert);
-        animator.SetFloat(State, state);
+        // At native playback the planted hoof travels about 1 m/s in the walk
+        // and 2.35 m/s in the run. Limit cadence on the fastest mounts.
+        float clipSpeed = Mathf.Lerp(1f, 2.35f, animState) * Mathf.Abs(transform.lossyScale.z);
+        float maxCadence = Mathf.Lerp(1.7f, 1.65f * gallopAnimSpeed, animState);
+        float cadence = Mathf.Clamp(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, clipSpeed), 0.75f, maxCadence);
+        animator.speed = Mathf.Lerp(1f, cadence, animVert);
+        animator.SetFloat(Vert, animVert);
+        animator.SetFloat(State, animState);
+        animator.SetFloat(PlaybackDirection, travelSpeed < 0f ? -1f : 1f);
     }
 
-    void SetHorseAnim(float vert, float state)
+    void ResetGait()
     {
-        SetHorseAnim(vert, state, false);
+        travelSpeed = animVert = animState = 0f;
+        SetHorseAnim();
     }
 
     public static GameObject SpawnByPath(Vector3 position, float height, Transform parent = null)

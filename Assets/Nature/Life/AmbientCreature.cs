@@ -32,8 +32,13 @@ public class AmbientCreature : MonoBehaviour
         DisableImportedControls(gameObject);
         RideableHorse.TagHorseIfNeeded(gameObject);
         animator = GetComponentInChildren<Animator>();
-        renderers = GetComponentsInChildren<Renderer>();
+        RefreshRenderers();
         waitUntil = Time.time + Random.Range(0f, 4f);
+    }
+
+    public void RefreshRenderers()
+    {
+        renderers = GetComponentsInChildren<Renderer>();
     }
 
     public static void DisableImportedControls(GameObject go)
@@ -58,7 +63,7 @@ public class AmbientCreature : MonoBehaviour
         if (Time.time >= nextCull)
         {
             nextCull = Time.time + 0.6f;
-            bool near = Vector3.Distance(PlayerView.Position(), transform.position) < CullDistance;
+            bool near = PauseWander || Vector3.Distance(PlayerView.Position(), transform.position) < CullDistance;
             if (near != visible)
             {
                 visible = near;
@@ -77,10 +82,7 @@ public class AmbientCreature : MonoBehaviour
             return;
 
         if (PauseWander || (RideableHorse.Mounted != null && RideableHorse.Mounted.gameObject == gameObject))
-        {
-            SetWalk(0f);
             return;
-        }
 
         if (!moving)
         {

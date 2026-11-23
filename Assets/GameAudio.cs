@@ -225,13 +225,13 @@ public class GameAudio : MonoBehaviour
         // Footsteps.
         if (!dead && PlayerMove.IsMoving && !GamePause.Active)
         {
-            float interval = PlayerMove.IsSprinting ? 0.3f : PlayerMove.IsCrouching ? 0.7f : 0.48f;
+            float interval = PlayerMove.IsMovingFast ? 0.3f : PlayerMove.IsCrouching ? 0.7f : 0.48f;
             stepTimer -= dt;
             if (stepTimer <= 0f)
             {
                 stepTimer = interval;
                 float surface = PlayerMove.SurfaceNoise; // 0.75 grass, 1 dirt, 1.3 rock
-                float vol = (PlayerMove.IsSprinting ? 0.22f : PlayerMove.IsCrouching ? 0.06f : 0.14f) * Mathf.Clamp(surface, 0.6f, 1.4f);
+                float vol = (PlayerMove.IsMovingFast ? 0.22f : PlayerMove.IsCrouching ? 0.06f : 0.14f) * Mathf.Clamp(surface, 0.6f, 1.4f);
                 player2D.pitch = Random.Range(0.9f, 1.1f) * (surface > 1.2f ? 1.25f : surface < 0.9f ? 0.85f : 1f);
                 player2D.PlayOneShot(steps[Random.Range(0, steps.Length)], vol);
                 player2D.pitch = 1f;

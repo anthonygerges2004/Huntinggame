@@ -39,6 +39,30 @@ public class VillageMarket : MonoBehaviour
         }
         awnings.Sort((a, b) => a.position.x != b.position.x ? a.position.x.CompareTo(b.position.x) : a.position.z.CompareTo(b.position.z));
         for (int i = 0; i < awnings.Count; i++) FitShop(awnings[i], i);
+        if (awnings.Count > 0 && village.title != "Lakeside hamlet")
+            PlaceSaddler(awnings[0], awnings.Count > 1 ? awnings[1] : null);
+    }
+
+    void PlaceSaddler(Transform awning, Transform nextAwning)
+    {
+        GameObject prefab = Resources.Load<GameObject>("HorseTackShop");
+        Renderer[] canopy = awning.GetComponentsInChildren<Renderer>();
+        if (prefab == null || canopy.Length == 0) return;
+        Bounds bounds = canopy[0].bounds;
+        foreach (Renderer part in canopy) bounds.Encapsulate(part.bounds);
+        Vector3 inward = Vector3.ProjectOnPlane(village.center - bounds.center, Vector3.up).normalized;
+        Vector3 side = Vector3.Cross(Vector3.up, inward);
+        if (nextAwning != null && Vector3.Dot(side, nextAwning.position - awning.position) < 0f) side = -side;
+        float canopyWidth = Mathf.Abs(side.x) * bounds.extents.x + Mathf.Abs(side.z) * bounds.extents.z;
+        Vector3 offset = side * (canopyWidth + 2.7f);
+        Vector3 origin = bounds.center - inward * 1.4f;
+        Vector3 point = WorldGround.Snap(origin + offset);
+        Quaternion facing = Quaternion.LookRotation(inward);
+        if (Physics.CheckBox(point + Vector3.up * 1.45f, new Vector3(1.8f, 1f, 1.1f), facing, ~0, QueryTriggerInteraction.Ignore))
+            point = WorldGround.Snap(origin - offset);
+        GameObject stall = Instantiate(prefab, point, facing, transform);
+        stall.name = village.title + " saddler";
+        AssignKeeper(stall.GetComponent<CastleShop>(), point, inward, " saddler");
     }
 
     void FitShop(Transform awning, int index)
@@ -84,6 +108,11 @@ public class VillageMarket : MonoBehaviour
         Box(decor, "Shop banner", new Vector3(-side, 1.65f, 0f), new Vector3(0.4f, 0.6f, 0.04f), food ? red : green);
         Box(decor, "Banner post", new Vector3(-side, 0.95f, 0f), new Vector3(0.06f, 1.9f, 0.06f), timber);
 
+        AssignKeeper(shop, center, inward, food ? " food seller" : " carpenter and timber seller");
+    }
+
+    void AssignKeeper(CastleShop shop, Vector3 center, Vector3 inward, string job)
+    {
         Villager keeper = null;
         float nearest = float.MaxValue;
         foreach (Villager person in FindObjectsByType<Villager>(FindObjectsInactive.Exclude))
@@ -97,7 +126,7 @@ public class VillageMarket : MonoBehaviour
             shop.Keeper = keeper;
             keeper.role = Villager.Role.Shopkeeper;
             keeper.transform.SetPositionAndRotation(WorldGround.Snap(center - inward * 0.6f), Quaternion.LookRotation(inward));
-            keeper.gameObject.name = village.title + (food ? " food seller" : " carpenter and timber seller");
+            keeper.gameObject.name = village.title + job;
         }
     }
 

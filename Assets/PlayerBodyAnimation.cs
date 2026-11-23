@@ -205,7 +205,6 @@ public class PlayerBodyAnimation : MonoBehaviour
         airBlend = Mathf.MoveTowards(airBlend, grounded ? 0f : 1f, dt * 6f);
 
         bool riding = RideableHorse.IsRiding;
-        float rideGait = RideableHorse.RideGait01;
 
         float idleW;
         float walkW;
@@ -297,26 +296,29 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         if (riding)
         {
-            float bounce = Mathf.Sin(Time.time * (4f + rideGait * 8f)) * (0.012f + rideGait * 0.022f);
+            RideableHorse horse = RideableHorse.Mounted;
+            float gallop = horse.GallopBlend;
+            float sway = horse.WalkBlend * Mathf.Sin(horse.StrideAngle);
+            float reach = gallop * Mathf.Sin(horse.StrideAngle);
+            float compress = gallop * -Mathf.Cos(2f * horse.StrideAngle);
             idleW = 0f;
             walkW = 0f;
             runW = 0f;
-            leftThigh = 62f;
-            rightThigh = 62f;
-            leftThighRoll = rightThighRoll = 0f;
-            leftKnee = -78f;
-            rightKnee = -78f;
-            leftArmPitch = -42f;
-            rightArmPitch = -42f;
-            leftElbow = 52f;
-            rightElbow = 52f;
-            hangL = 34f;
-            hangR = -34f;
-            spinePitch = 10f + rideGait * 4f;
-            spineTwist = 0f;
-            hipYaw = 0f;
-            hipRoll = 0f;
-            hipBob = bounce;
+            leftThigh = 56f + 9f * gallop + 4f * compress + 2f * sway;
+            rightThigh = 56f + 9f * gallop + 4f * compress - 2f * sway;
+            leftThighRoll = -28f;
+            rightThighRoll = 28f;
+            leftKnee = -72f - 11f * gallop - 8f * compress - 2f * sway;
+            rightKnee = -72f - 11f * gallop - 8f * compress + 2f * sway;
+            leftArmPitch = rightArmPitch = -22f - 9f * gallop - 4f * reach;
+            leftElbow = rightElbow = 60f - 5f * gallop - 6f * reach;
+            hangL = 84f;
+            hangR = -84f;
+            spinePitch = 5f + 12f * gallop + 4f * reach;
+            spineTwist = -2f * sway;
+            hipYaw = 3f * sway;
+            hipRoll = 2.5f * sway;
+            hipBob = 0f;
         }
 
         if (airBlend > 0.01f && !riding)
@@ -575,15 +577,18 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(spine, spineRot, spinePitch, spineTwist + (acting ? actionYaw * 0.4f : 0f), 0f);
         Pose(spine1, spine1Rot, spinePitch * 0.45f, spineTwist * 0.5f, 0f);
         Pose(spine2, spine2Rot, 6f + spinePitch * 0.2f, spineTwist * 0.25f, 0f);
-        Pose(neck, neckRot, 8f, 0f, 0f);
+        Pose(neck, neckRot, riding ? -spinePitch : 8f, 0f, 0f);
         // Legs point down in the bind pose, opposite the torso. Their pitch must be
         // reversed so crouching brings knees forward and heels back rather than bending backwards.
         Pose(leftUpLeg, leftUpLegRot, -leftThigh, 0f, leftThighRoll);
         Pose(rightUpLeg, rightUpLegRot, -rightThigh, 0f, rightThighRoll);
         Pose(leftLeg, leftLegRot, -leftKnee, 0f, 0f);
         Pose(rightLeg, rightLegRot, -rightKnee, 0f, 0f);
-        Pose(leftFoot, leftFootRot, leftThigh * 0.35f + leftKnee * 0.15f, 0f, -leftThighRoll * 0.7f);
-        Pose(rightFoot, rightFootRot, rightThigh * 0.35f + rightKnee * 0.15f, 0f, -rightThighRoll * 0.7f);
+        // A rider keeps the heel low as the knee absorbs the stride.
+        float leftAnkle = riding ? leftThigh + leftKnee - 5f : leftThigh * 0.35f + leftKnee * 0.15f;
+        float rightAnkle = riding ? rightThigh + rightKnee - 5f : rightThigh * 0.35f + rightKnee * 0.15f;
+        Pose(leftFoot, leftFootRot, leftAnkle, 0f, -leftThighRoll * 0.7f);
+        Pose(rightFoot, rightFootRot, rightAnkle, 0f, -rightThighRoll * 0.7f);
         PoseArmsAndHands(hangL, hangR, leftArmPitch, rightArmPitch, leftElbow, rightElbow,
             acting ? actionYaw : 0f, holdingAxe || holdingShotgun || holdingRod,
             holdingAxe && (!acting || throwTime >= 0f), holdingShotgun && !acting,

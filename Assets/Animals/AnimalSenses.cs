@@ -137,7 +137,7 @@ namespace HuntingGame.Senses
             if (PlayerMove.IsMoving)
             {
                 float surface = PlayerMove.SurfaceNoise < 0.05f ? 0.05f : PlayerMove.SurfaceNoise;
-                if (PlayerMove.IsSprinting)
+                if (PlayerMove.IsMovingFast)
                 {
                     hearRange = settings.sprintHearRange;
                     noise = 1f;

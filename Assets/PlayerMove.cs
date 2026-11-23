@@ -21,6 +21,7 @@ public class PlayerMove : MonoBehaviour
     public static bool IsCrouching;
     public static bool IsMoving;
     public static bool IsSprinting;
+    public static bool IsMovingFast => IsSprinting || (RideableHorse.Mounted != null && RideableHorse.Mounted.GallopBlend > 0.5f);
     public static bool Frozen;
     public static float Stamina01 { get; private set; } = 1f;
     public static float SurfaceNoise { get; private set; } = 1f;
@@ -103,7 +104,7 @@ public class PlayerMove : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
-        if (!InventoryWorldDrop.WoodInReach && !MountainHermit.TryTalk())
+        if (RideableHorse.IsRiding || (!InventoryWorldDrop.WoodInReach && !MountainHermit.TryTalk()))
             RideableHorse.TryHandleMountKey(this);
 
         float lookScale = PlayerShotgun.ViewFovScale(views == null || views.IsFirstPerson);
@@ -141,15 +142,8 @@ public class PlayerMove : MonoBehaviour
             if (Keyboard.current.dKey.isPressed) rideInput.x += 1f;
             if (Keyboard.current.sKey.isPressed) rideInput.y -= 1f;
             if (Keyboard.current.wKey.isPressed) rideInput.y += 1f;
-            Vector3 localMove = Vector3.zero;
-            if (rideInput.sqrMagnitude > 0.0001f)
-            {
-                rideInput.Normalize();
-                localMove = yawRoot.right * rideInput.x + yawRoot.forward * rideInput.y;
-            }
-
-            UpdateSprint(galloping && localMove.sqrMagnitude > 0.0001f);
-            RideableHorse.Mounted.Drive(localMove, galloping);
+            UpdateSprint(false);
+            RideableHorse.Mounted.Drive(rideInput, galloping, Time.deltaTime);
             return;
         }
 

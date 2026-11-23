@@ -290,7 +290,8 @@ public class CastleShop : MonoBehaviour
         Wood,
         Meat,
         Butchery,
-        Tanner
+        Tanner,
+        Tack
     }
 
     static readonly List<CastleShop> Shops = new List<CastleShop>();
@@ -298,6 +299,7 @@ public class CastleShop : MonoBehaviour
     public Kind ShopKind { get; private set; }
     float range = 2.4f;
     bool numberKeys;
+    HorseTackShop saddler;
     bool skinShop, rifleRack;
     HuntWeapon skinWeapon = HuntWeapon.Pistol;
     public Villager Keeper { get; set; }
@@ -357,6 +359,7 @@ public class CastleShop : MonoBehaviour
         ShopKind = kind;
         range = useRange;
         numberKeys = kind != Kind.Butchery;
+        if (kind == Kind.Tack) saddler = GetComponent<HorseTackShop>();
         if (buildStall)
             BuildStall();
     }
@@ -388,6 +391,8 @@ public class CastleShop : MonoBehaviour
             TickMeat();
         else if (ShopKind == Kind.Tanner)
             TickTanner();
+        else if (ShopKind == Kind.Tack)
+            saddler.HandleKeys(Keyboard.current);
     }
 
     /// <summary>Sends the stall menu (or the gun-shop sign) to the HUD, which draws it in the game's style.</summary>
@@ -409,7 +414,10 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
-        hud.ShowShop(Title(), "FREE MARKET", OfferLines());
+        string status = ShopKind == Kind.Tack
+            ? (RideableHorse.IsRiding ? "FITTING YOUR MOUNT" : "RIDE YOUR HORSE HERE FOR A FITTING")
+            : "FREE MARKET";
+        hud.ShowShop(Title(), status, OfferLines(), saddler != null ? saddler.Icons : null);
     }
 
     void OnGUI()
@@ -441,6 +449,7 @@ public class CastleShop : MonoBehaviour
 
     bool Ready()
     {
+        if (ShopKind == Kind.Tack && GamePause.Active) return false;
         if (Keeper != null && (Keeper.Down || Keeper.Sleeping)) return false;
         if (DayNightCycle.Instance != null && DayNightCycle.Instance.IsNight) return false;
         if (FurniturePlacement.Active)
@@ -880,12 +889,14 @@ public class CastleShop : MonoBehaviour
             case Kind.Wood: return "TIMBER & FURNITURE";
             case Kind.Meat: return "MEAT MARKET";
             case Kind.Tanner: return "TANNER";
+            case Kind.Tack: return "HORSE TACK";
             default: return "BUTCHERY";
         }
     }
 
     string[] OfferLines()
     {
+        if (ShopKind == Kind.Tack) return saddler.OfferLines();
         if (ShopKind == Kind.Guns)
         {
             if (rifleRack && !skinShop) return new[] { RackLine(Rack[7]), RackLine(Rack[8]), RackLine(Rack[9]), RackLine(Rack[10]), RackLine(Rack[11]), RackLine(Rack[12]), "`  Back to main rack" };

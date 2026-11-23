@@ -259,6 +259,11 @@ public class SurvivalistBody : MonoBehaviour
 
         // HumanPose stores root-space body translation; keep the visual anchored to the capsule.
         body.SetPositionAndRotation(Feet(), transform.rotation);
+        if (RideableHorse.Mounted != null && dstPelvis != null)
+        {
+            RideableHorse horse = RideableHorse.Mounted;
+            body.position += horse.SeatPosition + Vector3.up * (0.10f + horse.RiderLift) - dstPelvis.position;
+        }
         ApplyRelaxedCrouchArms();
         StandOnGround();
         FollowHands();

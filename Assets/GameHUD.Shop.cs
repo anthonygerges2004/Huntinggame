@@ -23,6 +23,7 @@ public partial class GameHUD
     int shopAskedFrame = -10;
     string shopTitleWanted, shopStatusWanted;
     readonly List<string> shopLinesWanted = new List<string>();
+    IReadOnlyList<Texture2D> shopIconsWanted;
 
     readonly List<(RectTransform root, TMP_Text title, TMP_Text detail, Image bg)> tags =
         new List<(RectTransform, TMP_Text, TMP_Text, Image)>();
@@ -34,11 +35,12 @@ public partial class GameHUD
     // ---------------------------------------------------------------- requests
 
     /// <summary>Shows the shop panel this frame. Lines look like "1  Label   price".</summary>
-    public void ShowShop(string title, string status, IList<string> lines)
+    public void ShowShop(string title, string status, IList<string> lines, IReadOnlyList<Texture2D> icons = null)
     {
         shopAskedFrame = Time.frameCount;
         shopTitleWanted = title;
         shopStatusWanted = status;
+        shopIconsWanted = icons;
         shopLinesWanted.Clear();
         if (lines != null)
             shopLinesWanted.AddRange(lines);
@@ -174,7 +176,8 @@ public partial class GameHUD
             row.cap.rectTransform.sizeDelta = new Vector2(Mathf.Max(26f, key.Length * 8f + 10f), 20f);
             float labelX = hasKey ? row.cap.rectTransform.sizeDelta.x + 16f : 12f;
             var picture = shopPictures[shown - 1];
-            picture.texture = ItemIcons.ShopPicture(label);
+            picture.texture = shopIconsWanted != null && i < shopIconsWanted.Count
+                ? shopIconsWanted[i] : ItemIcons.ShopPicture(label);
             picture.color = Color.white;
             if (label.Contains(" skin · "))
                 for (int skin = 1; skin < GunSkins.Count; skin++)

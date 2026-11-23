@@ -53,6 +53,7 @@ public partial class GameHUD : MonoBehaviour
         public RectTransform fill;
         public RectTransform trail;
         public Image fillImage;
+        public TMP_Text label;
         public TMP_Text value;
         public Color color;
         public float shown = 1f;
@@ -85,6 +86,7 @@ public partial class GameHUD : MonoBehaviour
     Camera cam;
 
     Meter healthMeter, foodMeter, waterMeter, warmthMeter, staminaMeter;
+    RideableHorse staminaMount;
     readonly List<Image> statusPills = new List<Image>();
     readonly List<TMP_Text> statusTexts = new List<TMP_Text>();
     readonly List<Image> statusDots = new List<Image>();
@@ -315,6 +317,7 @@ public partial class GameHUD : MonoBehaviour
         Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(16f + 4f, -top - 7f), new Vector2(8f, 8f), new Vector2(0.5f, 0.5f));
 
         TMP_Text name = Text(panel, label, 13f, TextDim, TextAlignmentOptions.MidlineLeft, true);
+        m.label = name;
         name.characterSpacing = 6f;
         Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(16f + 14f, -top), new Vector2(160f, 15f), new Vector2(0f, 1f));
 
@@ -365,7 +368,15 @@ public partial class GameHUD : MonoBehaviour
             SetMeter(warmthMeter, 0f, "—", dt, WarmColor);
         }
 
-        float stamina = PlayerMove.Stamina01;
+        RideableHorse mount = RideableHorse.Mounted;
+        float stamina = mount != null ? mount.Stamina01 : PlayerMove.Stamina01;
+        if (!ReferenceEquals(mount, staminaMount))
+        {
+            staminaMount = mount;
+            staminaMeter.label.text = mount != null ? "HORSE STAMINA" : "STAMINA";
+            staminaMeter.shown = staminaMeter.trailValue = stamina;
+            staminaMeter.trailHold = 0f;
+        }
         SetMeter(staminaMeter, stamina, Mathf.RoundToInt(stamina * 100f).ToString(), dt, StaminaColor);
         UpdateStatus(stats);
 
