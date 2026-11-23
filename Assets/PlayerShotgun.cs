@@ -19,10 +19,31 @@ public class PlayerShotgun : MonoBehaviour
     public static float AimFovScale => Instance != null && Instance.active != null && Instance.equipped
         ? Instance.active.zoom
         : 1f;
-    public static bool ScopeIsUp => Instance != null && Instance.equipped && !Instance.reloading && Instance.active != null
-        && Instance.active.scope && Instance.mount > 0.72f;
+    const float ScopeEntry = 0.88f;
+    public static bool ScopeIsUp => PlayerView.IsFirstPerson() && Instance != null && Instance.equipped &&
+        !Instance.reloading && !Instance.gunHolster && Instance.active != null && Instance.active.scope && Mount >= ScopeEntry;
+
+    public static float ViewFovScale(bool firstPerson)
+    {
+        if (Instance == null || !Instance.equipped || Instance.active == null) return 1f;
+        if (!Instance.active.scope) return Mathf.Lerp(1f, AimFovScale, Mount);
+        float frame = Mathf.Lerp(1f, 0.86f, Mount);
+        return firstPerson ? Mathf.Lerp(frame, AimFovScale,
+            Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ScopeEntry, 1f, Mount))) : frame;
+    }
 
     public static bool IsReloading => Instance != null && Instance.equipped && Instance.reloading;
+    public float CarryGripWeight
+    {
+        get
+        {
+            if (!equipped) return 0f;
+            float reloadWeight = reloading ? ReloadPose01(Reload01) : 0f;
+            return (1f - mount) * GunPresent * (1f - reloadWeight);
+        }
+    }
+    public float WalkingCarry => PlayerBodyAnimation.Instance != null
+        ? Mathf.Clamp01(PlayerBodyAnimation.Instance.GroundGait) * CarryGripWeight : 0f;
     public static string ActiveLabel => Instance != null && Instance.equipped && Instance.active != null
         ? Instance.active.label
         : "";
@@ -40,9 +61,9 @@ public class PlayerShotgun : MonoBehaviour
 
     float ReloadSeconds()
     {
-        if (active == null || active.id == HuntWeapon.Shotgun) return 2.15f;
+        if (active == null) return 2.15f;
+        if (GunReloadVisual.LoadsSingleRounds(active.id)) return 0.85f + reloadRounds * 0.50f;
         if (active.id == HuntWeapon.Pistol) return 1.45f;
-        if (active.id == HuntWeapon.Sniper) return 2.6f;
         return active.id == HuntWeapon.SMG ? 1.8f : 2.1f;
     }
 
@@ -54,8 +75,10 @@ public class PlayerShotgun : MonoBehaviour
     bool equipped;
     bool aimHeld;
     bool reloading;
+    int reloadRounds, reloadClicks;
     int shells = 2;
     Transform viewGun;
+    FirstPersonGunHands viewHands;
     Transform handGun;
     public Transform HandGun => equipped ? handGun : null;
     Transform leftGrip;
@@ -70,6 +93,9 @@ public class PlayerShotgun : MonoBehaviour
         public Transform view;
         public Transform hand;
         public Transform leftGrip;
+        public Transform viewLeftGrip;
+        public GunReloadVisual viewReload;
+        public GunReloadVisual handReload;
         public Vector3 stock;
         public Vector3 muzzle;
         public Vector3 rightGrip;
@@ -90,6 +116,7 @@ public class PlayerShotgun : MonoBehaviour
     Vector3 rightGripLocal = new Vector3(0f, 0.01f, -0.02f);
     float fireTime = -1f;
     float mount;
+    float aimTravel;
     float recoil;
     float breakOpen;
     float follow;
@@ -111,11 +138,9 @@ public class PlayerShotgun : MonoBehaviour
     float flashLeft;
 
     // Held close and large, like a real first-person view down the gun.
-    static readonly Vector3 ViewReadyPos = new Vector3(0.27f, -0.27f, 0.66f);
+    static readonly Vector3 ViewReadyPos = new Vector3(0.225f, -0.205f, 0.64f);
     static readonly Quaternion ViewReadyRot = Quaternion.Euler(8f, 3f, 0f);
-    static readonly Vector3 ViewAimPos = new Vector3(0.035f, -0.125f, 0.56f);
     const float ViewGunScale = 1.7f;
-    static readonly Quaternion ViewAimRot = Quaternion.Euler(0f, 0.2f, 0f);
 
     void Awake()
     {
@@ -145,6 +170,7 @@ public class PlayerShotgun : MonoBehaviour
 
     void OnDestroy()
     {
+        if (viewHands != null) Destroy(viewHands.gameObject);
         if (Instance == this)
             Instance = null;
         if (scopeMask != null)
@@ -185,58 +211,58 @@ public class PlayerShotgun : MonoBehaviour
         if (!equipped || CampfireBuild.Busy)
         {
             SetVisible(false);
+            if (viewHands != null) viewHands.gameObject.SetActive(false);
             return;
         }
 
         bool firstPerson = CameraViewSwitcher.Instance != null && CameraViewSwitcher.Instance.IsFirstPerson;
-        bool scoped = firstPerson && !reloading && active != null && active.scope && mount > 0.72f;
+        bool scoped = ScopeIsUp;
         SetGunVisible(viewGun, firstPerson && !scoped);
         SetGunVisible(handGun, !firstPerson);
 
+        float progress = reloading ? Reload01 : 0f;
+        active.viewReload?.Pose(reloading, progress, reloadRounds, breakOpen);
+        active.handReload.Pose(reloading, progress, reloadRounds, breakOpen);
         if (firstPerson)
             PoseFirstPerson();
         else
             PoseInHand();
-
-        DriveBreak(viewGun);
-        DriveBreak(handGun);
-        DriveReload(viewGun);
-        DriveReload(handGun);
-    }
-
-    void DriveReload(Transform gun)
-    {
-        if (gun == null) return;
-        GunReloadVisual visual = gun.GetComponent<GunReloadVisual>();
-        if (visual != null) visual.Pose(reloading, reloading ? Reload01 : 0f);
-    }
-
-    void DriveBreak(Transform gun)
-    {
-        if (gun == null)
-            return;
-
-        ShotgunBreak action = gun.GetComponent<ShotgunBreak>();
-        if (action == null)
-            return;
-
-        bool shotgun = active != null && active.id == HuntWeapon.Shotgun;
-        float load = 0f;
-        if (shotgun && reloading)
+        bool showHands = firstPerson && !scoped && viewGun != null;
+        if (showHands && viewHands == null)
+            viewHands = FirstPersonGunHands.Create(cam, ViewGunScale);
+        if (viewHands != null)
         {
-            float done = ReloadSeconds();
-            load = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(done * 0.42f, done * 0.68f, fireTime));
+            viewHands.gameObject.SetActive(showHands);
+            if (showHands) PoseViewHands();
         }
+    }
 
-        action.SetOpen(shotgun ? breakOpen : 0f, load);
+    void PoseViewHands()
+    {
+        float progress = reloading ? Reload01 : 0f;
+        Vector3 support = active.viewReload.SupportContact(active.viewLeftGrip.position, progress);
+        Quaternion grip = Quaternion.LookRotation(viewGun.right + viewGun.up * 0.45f, viewGun.forward);
+        float reach = GunReloadVisual.HandReach01(progress);
+        if (reloading)
+        {
+            Vector3 fingers = viewGun.right * 0.75f + viewGun.forward * 0.50f + viewGun.up * 0.18f;
+            Vector3 thumb = GunReloadVisual.LoadsSingleRounds(active.id) ? viewGun.forward : viewGun.up;
+            grip = Quaternion.Slerp(grip, Quaternion.LookRotation(fingers, thumb), reach);
+        }
+        viewHands.Pose(viewGun, active.rightGrip, support, grip, 2.6f * reach * (1f - reach));
     }
 
     void TickAction(float dt)
     {
         TickFlash(dt);
+        HuntWeapon weapon = active != null ? active.id : HuntWeapon.None;
+        float raiseTime = weapon == HuntWeapon.Sniper ? 0.42f :
+            weapon == HuntWeapon.Shotgun || weapon == HuntWeapon.Rifle ? 0.32f : 0.24f;
+        bool raising = equipped && aimHeld && !gunHolster && !reloading;
+        aimTravel = Mathf.MoveTowards(aimTravel, raising ? 1f : 0f, dt / (raising ? raiseTime : raiseTime * 0.8f));
+        mount = Mathf.SmoothStep(0f, 1f, aimTravel);
         if (fireTime < 0f)
         {
-            mount = Mathf.MoveTowards(mount, aimHeld ? 1f : 0f, dt * (aimHeld ? 5f : 3.5f));
             recoil = Mathf.MoveTowards(recoil, 0f, dt * 6f);
             breakOpen = Mathf.MoveTowards(breakOpen, 0f, dt * 5f);
             follow = Mathf.MoveTowards(follow, 0f, dt * 6f);
@@ -277,7 +303,17 @@ public class PlayerShotgun : MonoBehaviour
             else
                 breakOpen = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(shutStart, done, fireTime));
 
-            mount = Mathf.MoveTowards(mount, 0.25f, dt * 5f);
+            int clicks = GunReloadVisual.SeatedCount(active.id, Reload01, reloadRounds);
+            if (clicks > reloadClicks)
+            {
+                int rounds = GunReloadVisual.LoadsSingleRounds(active.id) ? clicks - reloadClicks : reloadRounds;
+                int transferred = Mathf.Min(rounds, Mathf.Min(active.magSize - shells, active.reserve));
+                shells += transferred;
+                active.ammo = shells;
+                active.reserve -= transferred;
+                GameAudio.ReloadContact(active.id);
+                reloadClicks = clicks;
+            }
             if (fireTime >= done)
                 FinishReload();
             return;
@@ -365,24 +401,12 @@ public class PlayerShotgun : MonoBehaviour
     {
         fireTime = -1f;
         reloading = false;
-        mount = 0f;
+        aimTravel = mount = 0f;
         recoil = 0f;
         breakOpen = 0f;
         if (active == null)
             return;
 
-        int room = active.magSize - shells;
-        int take = Mathf.Min(room, active.reserve);
-        if (take <= 0)
-        {
-            if (Inventory.Instance != null)
-                Inventory.Instance.ShowNotice("Out of cartridges. The gun shop in the castle sells them.");
-            return;
-        }
-
-        active.reserve -= take;
-        shells += take;
-        active.ammo = shells;
         if (active.reserve <= 4 && Inventory.Instance != null)
             Inventory.Instance.ShowNotice(active.reserve == 0
                 ? "That was the last of your cartridges."
@@ -423,6 +447,14 @@ public class PlayerShotgun : MonoBehaviour
         SetReserve(HuntWeapon.Shotgun, 18);
         SetReserve(HuntWeapon.SMG, 60);
         SetReserve(HuntWeapon.Rifle, 60);
+        SetReserve(HuntWeapon.Scout, 30);
+        SetReserve(HuntWeapon.Brush, 18);
+        SetReserve(HuntWeapon.PatrolCarbine, 60);
+        SetReserve(HuntWeapon.Alpine, 12);
+        SetReserve(HuntWeapon.Sentinel, 21);
+        SetReserve(HuntWeapon.Ridge, 9);
+        SetReserve(HuntWeapon.Carbine, 24);
+        SetReserve(HuntWeapon.SportingRifle, 16);
         SetReserve(HuntWeapon.Sniper, 10);
     }
 
@@ -440,7 +472,7 @@ public class PlayerShotgun : MonoBehaviour
         rounds = 0;
         mag = 0;
         gunRange = 0f;
-        if (built == null || !HuntProgress.WeaponUnlocked(weapon))
+        if (built == null || (!HuntProgress.WeaponUnlocked(weapon) && !(Inventory.Instance != null && Inventory.Instance.OwnsWeapon(weapon))))
             return false;
 
         int index = (int)weapon;
@@ -465,7 +497,7 @@ public class PlayerShotgun : MonoBehaviour
             return;
         if (weapon != HuntWeapon.None &&
             ((int)weapon < 0 || (int)weapon >= built.Length || built[(int)weapon] == null
-            || !HuntProgress.WeaponUnlocked(weapon)
+            || (!HuntProgress.WeaponUnlocked(weapon) && !(Inventory.Instance != null && Inventory.Instance.OwnsWeapon(weapon)))
             || (Inventory.Instance != null && !Inventory.Instance.OwnsWeapon(weapon))))
             return;
 
@@ -495,7 +527,7 @@ public class PlayerShotgun : MonoBehaviour
         aimHeld = false;
         fireTime = -1f;
         reloading = false;
-        mount = 0f;
+        aimTravel = mount = 0f;
         recoil = 0f;
         breakOpen = 0f;
         SetAxe(axe);
@@ -701,7 +733,6 @@ public class PlayerShotgun : MonoBehaviour
         }
 
         fireTime = 0f;
-        mount = 1f;
         recoil = 0f;
         kickScale = WeaponKick();
         rollSign = Random.value < 0.5f ? -1f : 1f;
@@ -729,13 +760,13 @@ public class PlayerShotgun : MonoBehaviour
     void StartReload()
     {
         if (reloading || active == null || active.reserve <= 0 || shells >= active.magSize) return;
-        if (!reloading)
-            GameAudio.Reload(active != null ? active.id : HuntWeapon.Shotgun);
+        GameAudio.Reload();
         recoil = fireTime >= 0f && fireTime < 0.06f ? 1f : 0f;
         reloading = true;
+        reloadRounds = Mathf.Min(active.magSize - shells, active.reserve);
+        reloadClicks = 0;
         fireTime = 0f;
         aimHeld = false;
-        mount = 0f;
     }
 
     void FirePellets()
@@ -774,17 +805,35 @@ public class PlayerShotgun : MonoBehaviour
         if (viewGun == null)
             return;
 
-        Vector3 pos = Vector3.Lerp(ViewReadyPos, ViewAimPos, mount);
-        Quaternion rot = Quaternion.Slerp(ViewReadyRot, ViewAimRot, mount);
+        // Sight heights are measured on the normalized view meshes, in gun-local space.
+        Vector3 sight = new Vector3(0f, 0.064f, 0f);
+        float eyeDistance = 0.54f;
+        switch (active.id)
+        {
+            case HuntWeapon.Rifle: sight = new Vector3(0.0011f, 0.082f, 0f); break;
+            case HuntWeapon.SMG: sight.y = 0.083f; break;
+            case HuntWeapon.Pistol: sight.y = 0.063f; eyeDistance = 0.62f; break;
+            case HuntWeapon.Sniper: sight.y = 0.106f; eyeDistance = 0.45f; break;
+        }
+        Vector3 aligned = Vector3.forward * eyeDistance - sight * (active.scale * ViewGunScale);
+        // Center the optic before the overlay takes over and magnification begins.
+        float alignment = active.scope ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(mount / ScopeEntry)) : mount;
+        Vector3 pos = Vector3.Lerp(ViewReadyPos, aligned, alignment);
+        Quaternion rot = Quaternion.Slerp(ViewReadyRot, Quaternion.identity, alignment);
+        var body = PlayerBodyAnimation.Instance;
+        if (body != null)
+        {
+            float weight = WalkingCarry * Mathf.Lerp(1f, 1.45f, Mathf.Clamp01(body.GroundGait - 1f));
+            float sway = Mathf.Sin(body.StridePhase) * weight;
+            float rise = Mathf.Cos(2f * body.StridePhase) * weight;
+            pos += new Vector3(0.014f * sway, 0.008f * rise, -0.018f * weight);
+            rot *= Quaternion.Euler(3f * weight - 0.8f * rise, -1.2f * sway, -1.6f * sway);
+        }
         float kick = recoil * kickScale;
         bool shotgun = active != null && active.id == HuntWeapon.Shotgun;
-        float open = shotgun ? breakOpen : 0f;
-        float bolt = shotgun ? 0f : breakOpen;
         pos += new Vector3(0.045f * rollSign, 0.07f, -0.18f) * kick;
         pos += new Vector3(0f, -0.02f, -0.09f) * follow;
-        pos += new Vector3(-0.07f, 0.045f, 0.04f) * open;
-        pos += new Vector3(0f, -0.05f, 0.04f) * bolt;
-        rot = Quaternion.Euler(-26f * kick - 14f * open + 34f * bolt, 5f * rollSign * kick + 38f * open, -7f * rollSign * kick) * rot;
+        rot = Quaternion.Euler(-26f * kick, 5f * rollSign * kick, -7f * rollSign * kick) * rot;
         DrawBlends(out float place, out float level);
         DrawHip(out Vector3 hipPos, out Quaternion hipRot);
         float plant = Mathf.Sin(Mathf.Clamp01((GunPresent - 0.75f) / 0.25f) * Mathf.PI);
@@ -795,8 +844,8 @@ public class PlayerShotgun : MonoBehaviour
         if (reloading)
         {
             float tilt = ReloadPose01(Reload01);
-            pos += new Vector3(-0.07f, -0.10f, -0.06f) * tilt;
-            rot *= Quaternion.Euler(-12f * tilt, -20f * tilt, -32f * tilt);
+            pos += new Vector3(-0.055f, 0.145f, 0.035f) * tilt;
+            rot *= Quaternion.Euler(-9f * tilt, -15f * tilt, (shotgun ? -42f : -27f) * tilt);
         }
         viewGun.localPosition = pos;
         viewGun.localRotation = rot;
@@ -818,9 +867,10 @@ public class PlayerShotgun : MonoBehaviour
         leftTarget = leftGrip != null
             ? leftGrip.position
             : handGun.TransformPoint(new Vector3(0f, 0.03f, 0.28f));
-        if (reloading && active != null && active.id != HuntWeapon.Shotgun)
-            leftTarget = handGun.TransformPoint(new Vector3(0f, -0.09f - 0.22f * GunReloadVisual.Removal01(Reload01),
-                active.id == HuntWeapon.Pistol ? -0.025f : 0.12f));
+        if (reloading && active != null)
+        {
+            leftTarget = active.handReload.SupportContact(leftTarget, Reload01);
+        }
     }
 
     void PoseInHand()
@@ -843,6 +893,11 @@ public class PlayerShotgun : MonoBehaviour
         aim.Normalize();
 
         Vector3 lowBarrel = (fwd * 0.78f - up * 0.42f + right * 0.05f).normalized;
+        // Let the prop settle across the chest as the character starts moving.
+        float carry = WalkingCarry;
+        bool pistol = active != null && active.id == HuntWeapon.Pistol;
+        lowBarrel = Vector3.Slerp(lowBarrel,
+            (fwd - up * 0.60f - right * (pistol ? 0.18f : 0.58f)).normalized, carry);
         Vector3 barrel = Vector3.Slerp(lowBarrel, aim, mount).normalized;
         float kick = recoil * kickScale;
         bool shotgun = active != null && active.id == HuntWeapon.Shotgun;
@@ -870,13 +925,13 @@ public class PlayerShotgun : MonoBehaviour
         Transform shoulder = hold.ShoulderAnchor();
         ThirdPersonAnchor = hold.RightArm != null ? hold.RightArm.position : shoulder.position;
         Vector3 pocket = ThirdPersonAnchor - right * 0.055f - up * 0.055f;
-        Vector3 lowButt = pocket + fwd * 0.045f - up * 0.075f;
+        Vector3 lowButt = pocket + fwd * 0.045f - up * (0.075f + 0.045f * carry);
         Vector3 aimButt = pocket + aim * 0.02f + up * 0.015f;
         Vector3 butt = Vector3.Lerp(lowButt, aimButt, mount);
         butt = Vector3.Lerp(pocket - up * 0.42f + right * 0.12f, butt, place);
         butt += up * (0.06f * kick) - barrel * (0.1f * kick + 0.05f * follow);
         // A pistol is held out at arm's length, not shouldered like a long gun.
-        if (active != null && (active.id == HuntWeapon.Pistol))
+        if (pistol)
             butt += barrel * Mathf.Lerp(0.22f, 0.42f, mount) - up * 0.06f;
 
         handGun.SetPositionAndRotation(butt - rot * (active != null ? active.stock : Vector3.zero), rot);
@@ -895,10 +950,18 @@ public class PlayerShotgun : MonoBehaviour
             return;
 
         built = new Rig[WeaponVisual.Count];
-        MakeRig(HuntWeapon.Pistol, 12, 1, 1.3f, 70f, 0.62f, false, WeaponVisual.DisplayName(HuntWeapon.Pistol), false, 0.2f);
-        MakeRig(HuntWeapon.Shotgun, 6, 18, 9f, 110f, 0.75f, false, WeaponVisual.DisplayName(HuntWeapon.Shotgun), false, 0.62f);
-        MakeRig(HuntWeapon.SMG, 30, 1, 2.1f, 110f, 0.6f, false, WeaponVisual.DisplayName(HuntWeapon.SMG), true, 0.075f);
-        MakeRig(HuntWeapon.Rifle, 30, 1, 0.75f, 260f, 0.42f, false, WeaponVisual.DisplayName(HuntWeapon.Rifle), true, 0.115f);
+        MakeRig(HuntWeapon.Pistol, 6, 1, 1.3f, 70f, 0.92f, false, WeaponVisual.DisplayName(HuntWeapon.Pistol), false, 0.2f);
+        MakeRig(HuntWeapon.Shotgun, 6, 18, 9f, 110f, 0.90f, false, WeaponVisual.DisplayName(HuntWeapon.Shotgun), false, 0.62f);
+        MakeRig(HuntWeapon.SMG, 30, 1, 2.1f, 110f, 0.90f, false, WeaponVisual.DisplayName(HuntWeapon.SMG), true, 0.075f);
+        MakeRig(HuntWeapon.Rifle, 30, 1, 0.75f, 260f, 0.86f, false, WeaponVisual.DisplayName(HuntWeapon.Rifle), true, 0.115f);
+        MakeRig(HuntWeapon.Scout, 10, 1, 0.72f, 210f, 0.79f, false, "Scout rifle", false, 0.32f);
+        MakeRig(HuntWeapon.Brush, 6, 1, 0.72f, 145f, 0.79f, false, "Brush rifle", false, 0.48f);
+        MakeRig(HuntWeapon.PatrolCarbine, 20, 1, 0.72f, 180f, 0.79f, false, "Patrol carbine", false, 0.22f);
+        MakeRig(HuntWeapon.Alpine, 4, 1, 0.12f, 480f, 0.23f, true, "Alpine sniper", false, 0.82f);
+        MakeRig(HuntWeapon.Sentinel, 7, 1, 0.12f, 410f, 0.23f, true, "Sentinel sniper", false, 0.62f);
+        MakeRig(HuntWeapon.Ridge, 3, 1, 0.12f, 600f, 0.23f, true, "Ridgeline sniper", false, 1.05f);
+        MakeRig(HuntWeapon.Carbine, 12, 1, 0.8f, 190f, 0.82f, false, "Trail carbine", false, 0.26f);
+        MakeRig(HuntWeapon.SportingRifle, 8, 1, 0.24f, 320f, 0.35f, true, "Sporting rifle", false, 0.68f);
         MakeRig(HuntWeapon.Sniper, 5, 1, 0.04f, 550f, 0.15f, true, WeaponVisual.DisplayName(HuntWeapon.Sniper), false, 0.95f);
         SetAllHidden();
     }
@@ -934,31 +997,23 @@ public class PlayerShotgun : MonoBehaviour
         {
             WeaponModel view = WeaponVisual.Build(id, cam);
             rig.view = view.root.transform;
-            // No first-person arms: just the gun.
+            rig.viewLeftGrip = new GameObject("Support grip").transform;
+            rig.viewLeftGrip.SetParent(rig.view, false);
+            rig.viewLeftGrip.localPosition = view.leftGrip;
             rig.stock = view.stock;
             rig.muzzle = view.muzzle;
             rig.rightGrip = view.rightGrip;
             rig.scale = view.scale;
         }
 
-        if (id == HuntWeapon.Shotgun)
-        {
-            ShotgunBreak.Rig(rig.hand);
-            if (rig.view != null) ShotgunBreak.Rig(rig.view);
-            ShotgunBreak handBreak = rig.hand.GetComponent<ShotgunBreak>();
-            if (handBreak != null)
-                handBreak.GrabForeend(rig.leftGrip);
-            if (rig.view != null)
-            {
-                ShotgunBreak viewBreak = rig.view.GetComponent<ShotgunBreak>();
-                if (viewBreak != null)
-                    viewBreak.GrabForeend(null);
-            }
-        }
-
         built[(int)id] = rig;
-        rig.hand.gameObject.AddComponent<GunReloadVisual>().Build(id);
-        if (rig.view != null) rig.view.gameObject.AddComponent<GunReloadVisual>().Build(id);
+        rig.handReload = rig.hand.gameObject.AddComponent<GunReloadVisual>();
+        rig.handReload.Build(id, rig.leftGrip);
+        if (rig.view != null)
+        {
+            rig.viewReload = rig.view.gameObject.AddComponent<GunReloadVisual>();
+            rig.viewReload.Build(id, rig.viewLeftGrip);
+        }
         RefreshSkin(id);
     }
 
@@ -1004,11 +1059,11 @@ public class PlayerShotgun : MonoBehaviour
     void OnGUI()
     {
         bool firstPerson = CameraViewSwitcher.Instance == null || CameraViewSwitcher.Instance.IsFirstPerson;
-        if (!equipped || reloading || gunHolster || !firstPerson || active == null || !active.scope || mount < 0.25f || Inventory.IsOpen)
+        if (!equipped || reloading || gunHolster || !firstPerson || active == null || !active.scope || mount < 0.65f || Inventory.IsOpen)
             return;
 
         EnsureScopeMask();
-        float alpha = Mathf.InverseLerp(0.25f, 0.8f, mount);
+        float alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.65f, ScopeEntry, mount));
         float side = Mathf.Min(Screen.width, Screen.height) * 0.96f;
         float x = (Screen.width - side) * 0.5f;
         float y = (Screen.height - side) * 0.5f;

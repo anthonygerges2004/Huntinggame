@@ -111,8 +111,6 @@ public class CameraViewSwitcher : MonoBehaviour
         if (playerCamera == null)
             return;
 
-        aimFov = Mathf.MoveTowards(aimFov, PlayerShotgun.IsAiming ? 1f : 0f, Time.deltaTime * 6f);
-
         if (isFirstPerson)
             UpdateFirstPerson();
         else
@@ -123,7 +121,6 @@ public class CameraViewSwitcher : MonoBehaviour
     }
 
     float savedFov = -1f;
-    float aimFov;
 
     /// <summary>The unzoomed field of view the camera returns to when not aiming.</summary>
     public float BaseFov => savedFov > 1f ? savedFov : (playerCamera != null ? playerCamera.fieldOfView : 70f);
@@ -139,8 +136,7 @@ public class CameraViewSwitcher : MonoBehaviour
         if (GameSettings.Fov > 1f)
             savedFov = GameSettings.Fov;
 
-        float zoom = PlayerShotgun.AimFovScale;
-        playerCamera.fieldOfView = Mathf.Lerp(savedFov, savedFov * zoom, aimFov);
+        playerCamera.fieldOfView = savedFov * PlayerShotgun.ViewFovScale(isFirstPerson);
     }
 
     private void UpdateFirstPerson()
@@ -160,7 +156,7 @@ public class CameraViewSwitcher : MonoBehaviour
         Transform cam = playerCamera.transform;
         orbitPitch = Mathf.Clamp(ReadLookPitch(), minPitch, maxPitch);
 
-        float aim = aimFov;
+        float aim = PlayerShotgun.Mount;
         float height = Mathf.Lerp(lookHeight, lookHeight + 0.12f, aim);
         float distance = Mathf.Lerp(currentDistance, Mathf.Min(currentDistance, 2.0f), aim);
         Vector3 lookPoint = transform.position + Vector3.up * height;

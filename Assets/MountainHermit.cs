@@ -421,6 +421,7 @@ public class MountainHermit : MonoBehaviour
 
     bool IsPlayerNear(float range)
     {
+        if (villager != null && (villager.Sleeping || villager.Down)) return false;
         Transform player = PlayerView.Body();
         if (player == null)
             return false;

@@ -60,7 +60,7 @@ public static class HuntProgress
         }
     }
 
-    public static bool WeaponUnlocked(HuntWeapon weapon) => weapon >= HuntWeapon.Shotgun
+    public static bool WeaponUnlocked(HuntWeapon weapon) => (weapon >= HuntWeapon.Carbine && weapon <= HuntWeapon.Ridge) || weapon >= HuntWeapon.Shotgun
         && weapon <= HuntWeapon.SMG && Has(WeaponRank(weapon));
 
     public static string WeaponRequirement(HuntWeapon weapon)

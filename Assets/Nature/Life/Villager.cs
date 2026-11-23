@@ -37,6 +37,66 @@ public partial class Villager : MonoBehaviour
     Vector3 bodyRest;
     Renderer[] renderers;
 
+    int health = 3;
+    public bool Down => health == 0;
+    public bool Sleeping { get; private set; }
+    static int talkFrame = -1;
+    float hurtUntil;
+    Vector3 restSpot;
+    readonly List<Vector3> nightRoute = new List<Vector3>();
+    int nightStep;
+    AudioSource voice;
+    static readonly List<Villager> speakers = new List<Villager>();
+
+    void OnEnable() => speakers.Add(this);
+    void OnDisable() => speakers.Remove(this);
+
+    static int focusFrame = -1;
+    static Villager focus, speaking;
+    string subtitle;
+    float speakingUntil;
+    static Villager TalkTarget()
+    {
+        Villager best = null;
+        float bestScore = float.MaxValue;
+        if (focusFrame == Time.frameCount) return focus;
+        focusFrame = Time.frameCount;
+        Camera camera = PlayerView.GetCamera();
+        if (camera == null) return focus = null;
+        Ray sight = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f));
+        Transform player = PlayerView.Body();
+        foreach (Villager npc in speakers)
+        {
+            if (npc == null || npc.Sleeping || npc.Down) continue;
+            Vector3 chest = npc.transform.position + Vector3.up * 1.45f;
+            float distance = Vector3.Distance(PlayerView.Position(), npc.transform.position);
+            Vector3 offset = chest - sight.origin;
+            float facing = Vector3.Dot(sight.direction, offset.normalized);
+            if (distance > 3.2f || facing < 0.75f) continue;
+            bool blocked = false;
+            foreach (var hit in Physics.RaycastAll(sight.origin, offset.normalized, offset.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.transform.IsChildOf(npc.transform) || (player != null && hit.transform.IsChildOf(player))) continue;
+                blocked = true;
+                break;
+            }
+            if (blocked) continue;
+            float score = distance * 0.08f + 12f * (1f - facing);
+            if (score < bestScore) { bestScore = score; best = npc; }
+        }
+        return focus = best;
+    }
+    public void Hurt()
+    {
+        if (Down) return;
+        if (voice != null) voice.Stop();
+        speakingUntil = 0f;
+        health--;
+        hurtUntil = Time.time + 2f;
+        if (Down) CastleMarket.ReportKilling();
+        else Inventory.Instance?.ShowNotice("Villager: That hurt!");
+    }
+
     void Start()
     {
         renderers = GetComponentsInChildren<Renderer>();
@@ -46,6 +106,16 @@ public partial class Villager : MonoBehaviour
             bodyRest = body.localPosition;
         if (path != null && path.Length > 1)
             pathIndex = Random.Range(0, path.Length);
+        restSpot = transform.position;
+        if (settlement != null && settlement.doors.Length > 0 && role == Role.Wanderer)
+            restSpot = settlement.doors[Random.Range(0, settlement.doors.Length)];
+        if (body != null && body.GetComponent<Collider>() == null)
+        {
+            var capsule = body.gameObject.AddComponent<CapsuleCollider>();
+            capsule.height = 1.75f;
+            capsule.center = Vector3.up * 0.87f;
+            capsule.radius = 0.25f;
+        }
         SetupOccupation();
     }
 
@@ -71,6 +141,73 @@ public partial class Villager : MonoBehaviour
             return;
 
         float dt = Time.deltaTime;
+        if (!Down && (role == Role.Guard || role == Role.Patrol) &&
+            Vector3.Distance(PlayerView.Position(), transform.position) < 14f)
+            CastleMarket.TryArrest();
+        bool night = DayNightCycle.Instance != null && DayNightCycle.Instance.IsNight;
+        bool withinReach = Vector3.Distance(PlayerView.Position(), transform.position) < 3.2f;
+        if (Down || (night && role != Role.Guard && role != Role.Patrol))
+        {
+            if (!Down && !Sleeping && role == Role.Wanderer && settlement != null && nightRoute.Count == 0)
+                settlement.RouteTo(transform.position, restSpot, nightRoute);
+            if (!Down && !Sleeping && nightStep < nightRoute.Count)
+            {
+                if (MoveToward(nightRoute[nightStep], dt)) nightStep++;
+                Animate(true, dt);
+                return;
+            }
+            Sleeping = !Down;
+            if (body != null)
+            {
+                body.localRotation = Quaternion.Euler(85f, 0f, 0f);
+                body.localPosition = bodyRest + Vector3.up * 0.16f;
+            }
+            if (withinReach) GameHUD.Instance?.ShowWorldTag(transform.position + Vector3.up, role.ToString(), Down ? "Dead" : "Sleeping");
+            return;
+        }
+        if (Sleeping && body != null) body.localRotation = Quaternion.identity;
+        nightRoute.Clear();
+        nightStep = 0;
+        Sleeping = false;
+        if (withinReach && !Inventory.IsOpen && !IntroCutscene.Playing && !FurniturePlacement.Active && TalkTarget() == this)
+        {
+            if (Time.time >= speakingUntil) GameHUD.Instance?.ShowWorldTag(transform.position + Vector3.up * 2f, role.ToString(), "Enter  Talk");
+            var keys = UnityEngine.InputSystem.Keyboard.current;
+            if (keys != null && keys.enterKey.wasPressedThisFrame && talkFrame != Time.frameCount && Time.time >= speakingUntil)
+            {
+                talkFrame = Time.frameCount;
+                string words = role == Role.Guard || role == Role.Patrol ? (night ? "The gate stays shut until dawn." : "Welcome. We close the gate at dusk.") :
+                    role == Role.Shopkeeper ? "Take a look. Everything is free today." : role == Role.Fisher ? "Watch the float. Wait for it to go under." :
+                    role == Role.Traveler ? "I've been walking since first light." : "Good to see you. Have you been to the market?";
+                string clipName = role == Role.Guard || role == Role.Patrol ? (night ? "GuardNight" : "GuardDay") : role.ToString();
+                if (voice == null)
+                {
+                    voice = gameObject.AddComponent<AudioSource>();
+                    voice.spatialBlend = 1f;
+                    voice.minDistance = 3f;
+                }
+                if (speaking != null && speaking != this)
+                {
+                    if (speaking.voice != null) speaking.voice.Stop();
+                    speaking.speakingUntil = 0f;
+                }
+                speaking = this;
+                subtitle = words;
+                voice.clip = Resources.Load<AudioClip>("VillagerVoices/" + clipName);
+                speakingUntil = Time.time + (voice.clip != null ? voice.clip.length : 3f);
+                if (voice.clip != null) voice.Play();
+                Inventory.Instance?.ShowNotice(role + ": " + words);
+            }
+        }
+        if (Time.time < speakingUntil)
+        {
+            Vector3 face = Vector3.ProjectOnPlane(PlayerView.Position() - transform.position, Vector3.up);
+            if (face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face), 220f * dt);
+            Animate(false, dt);
+            GameHUD.Instance?.ShowWorldTag(transform.position + Vector3.up * 2f, role.ToString(), subtitle);
+            return;
+        }
+        if (Time.time < hurtUntil) { Animate(false, dt); return; }
         bool walking = false;
         switch (role)
         {
@@ -153,6 +290,9 @@ public partial class Villager : MonoBehaviour
         transform.rotation = Quaternion.RotateTowards(transform.rotation, want, 240f * dt);
 
         float step = Mathf.Min(distance, walkSpeed * dt);
+        if (Physics.Raycast(p + Vector3.up * 0.8f, dir, out RaycastHit obstacle, step + 0.3f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && obstacle.transform.name == "Night gate")
+            return false;
         p += dir * step;
         if (snapToGround && WorldGround.TryGetGround(p, out Vector3 g, out _))
             p.y = g.y;

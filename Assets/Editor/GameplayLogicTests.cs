@@ -5,6 +5,80 @@ using UnityEngine;
 public class GameplayLogicTests
 {
     [Test]
+    public void NightClosesTheGateAndSleepsCiviliansWhileGuardsStayOnWatch()
+    {
+        var root = new GameObject("Night routine check");
+        var previous = DayNightCycle.Instance;
+        try
+        {
+            var clock = root.AddComponent<DayNightCycle>();
+            DayNightCycle.Instance = clock;
+            var night = typeof(DayNightCycle).GetProperty("IsNight").GetSetMethod(true);
+            var doorway = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            doorway.name = "Gate_2x4";
+            doorway.transform.SetParent(root.transform, false);
+            typeof(CastleMarket).GetMethod("InstallGates", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { root.transform });
+            var guardPost = doorway.GetComponent<CastleMarket>();
+            var villager = root.AddComponent<Villager>();
+            villager.body = new GameObject("Body").transform;
+            villager.body.SetParent(root.transform, false);
+            villager.keepVisibleWhenFar = true;
+            InvokeLifecycle(villager, "Start");
+            night.Invoke(clock, new object[] { true });
+            InvokeLifecycle(guardPost, "Update");
+            Assert.IsTrue(doorway.transform.Find("Night gate").GetComponent<Collider>().gameObject.activeInHierarchy);
+            InvokeLifecycle(villager, "Update");
+            Assert.IsTrue(villager.Sleeping);
+            villager.role = Villager.Role.Guard;
+            InvokeLifecycle(villager, "Update");
+            Assert.IsFalse(villager.Sleeping);
+            night.Invoke(clock, new object[] { false });
+            InvokeLifecycle(guardPost, "Update");
+            Assert.IsFalse(doorway.transform.Find("Night gate").gameObject.activeSelf);
+            Assert.IsNotNull(villager.body.GetComponent<Collider>());
+            villager.Hurt(); villager.Hurt(); villager.Hurt();
+            Assert.IsTrue(villager.Down);
+            Assert.Greater(Resources.Load<AudioClip>("VillagerVoices/GuardNight").length, 1f);
+        }
+        finally { Object.DestroyImmediate(root); DayNightCycle.Instance = previous; }
+    }
+
+    [Test]
+    public void RodCast_HitsTheSightLineFromEitherCameraAndRejectsBlockedOrDistantWater()
+    {
+        GameObject water = new GameObject("Cast test lake");
+        GameObject obstruction = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        try
+        {
+            water.transform.position = new Vector3(12000f, 8000f, 12000f);
+            water.transform.localScale = new Vector3(16f, 1f, 16f);
+            LakeWater lake = water.AddComponent<LakeWater>();
+            Vector3 target = lake.Center + Vector3.up;
+            Vector3 anchor = target + new Vector3(0f, 1.4f, -13f);
+            Vector3 shoulderCamera = anchor + new Vector3(1.2f, 2f, -4f);
+            foreach (Vector3 origin in new[] { anchor, shoulderCamera })
+            {
+                Ray ray = new Ray(origin, target - origin);
+                Assert.IsTrue(RodFishing.TryCastTarget(ray, anchor, out Vector3 hit));
+                Assert.Less(Vector3.Distance(target, hit), 0.01f);
+            }
+            Ray sight = new Ray(shoulderCamera, target - shoulderCamera);
+            Assert.IsFalse(RodFishing.TryCastTarget(sight, target - Vector3.forward * 26f, out _));
+            Assert.IsFalse(RodFishing.TryCastTarget(new Ray(anchor, Vector3.forward), anchor, out _));
+            Assert.IsFalse(RodFishing.TryCastTarget(new Ray(anchor, Vector3.down), anchor, out _));
+            obstruction.transform.position = Vector3.Lerp(shoulderCamera, target, 0.6f);
+            Physics.SyncTransforms();
+            Assert.IsFalse(RodFishing.TryCastTarget(sight, anchor, out _));
+        }
+        finally
+        {
+            Object.DestroyImmediate(obstruction);
+            Object.DestroyImmediate(water);
+        }
+    }
+
+    [Test]
     public void Grounding_RepairsElevatedIdleRootAndModelOffsetLargerThanOldLimit()
     {
         TerrainData data = new TerrainData { heightmapResolution = 33, size = new Vector3(32f, 20f, 32f) };

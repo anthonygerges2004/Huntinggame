@@ -32,6 +32,8 @@ public class Trader : MonoBehaviour
         if (Vector3.Distance(transform.position, PlayerView.Position()) > tradeRange)
             return;
 
+        GameHUD.Instance?.ShowShop("CAMP TRADER", "FREE MARKET", new[] {
+            "1  Sell meat", Inventory.Instance != null && Inventory.Instance.hasPickaxe ? "3  Pickaxe   OWNED" : "3  Pickaxe   FREE" });
         if (Keyboard.current.digit1Key.wasPressedThisFrame)
             SellMeat();
 
@@ -75,7 +77,7 @@ public class Trader : MonoBehaviour
 
     void SellWoodForPickaxeHint()
     {
-        Notice("Press 1 to sell meat. Press 3 to buy a pickaxe for 5 wood.");
+        Notice("Press 1 to sell meat. Press 3 to collect a free pickaxe.");
     }
 
     void BuyPickaxe()
@@ -86,12 +88,6 @@ public class Trader : MonoBehaviour
         if (Inventory.Instance.hasPickaxe)
         {
             Notice("You already have a pickaxe.");
-            return;
-        }
-
-        if (!Inventory.Instance.UseWood(5))
-        {
-            Notice("Need 5 wood to buy a pickaxe.");
             return;
         }
 

@@ -162,6 +162,7 @@ public partial class Villager
     // Work tag over a nearby working villager, drawn by the HUD in the game's style.
     void LateUpdate()
     {
+        if (Sleeping || Down) return;
         GameHUD hud = GameHUD.Instance;
         if (hud == null || occupation < 0 || !visible || Inventory.IsOpen ||
             (PlayerView.Position() - transform.position).sqrMagnitude > 64f) return;
@@ -173,6 +174,7 @@ public partial class Villager
 
     void OnGUI()
     {
+        if (Sleeping || Down) return;
         if (GameHUD.Instance != null) return;
         if (occupation < 0 || !visible || Inventory.IsOpen || Camera.main == null ||
             (PlayerView.Position() - transform.position).sqrMagnitude > 64f) return;

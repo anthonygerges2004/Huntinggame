@@ -207,26 +207,39 @@ public class HuntProgressTests
     }
 
     [Test]
-    public void ShopNeverSellsLockedGuns()
+    public void FreeRackSuppliesRankAndShopGunsWithAnEmptyWallet()
     {
-        typeof(CastleShop).GetMethod("GunOrAmmo", Private).Invoke(shop, new object[] { 3 });
-        Assert.AreEqual(1000, inventory.coins);
-        Assert.IsFalse(inventory.OwnsWeapon(HuntWeapon.Sniper));
+        inventory.coins = 0;
+        var buy = typeof(CastleShop).GetMethod("GunOrAmmo", Private);
+        foreach (var offer in new[] { (3, HuntWeapon.Sniper), (5, HuntWeapon.Carbine), (6, HuntWeapon.SportingRifle), (7, HuntWeapon.Scout), (12, HuntWeapon.Ridge) })
+        {
+            buy.Invoke(shop, new object[] { offer.Item1 });
+            Assert.IsTrue(inventory.OwnsWeapon(offer.Item2));
+        }
+        Assert.AreEqual(0, inventory.coins);
     }
 
     [Test]
-    public void ShopDiscountAppliesToSkinAndOwnedSkinIsFree()
+    public void FreeMarketPicturesCoverTheNewStockAndSupplies()
     {
+        foreach (string label in new[] { "Trail carbine", "Sporting rifle", "Wool cap", "Trail cloak", "Amber rain poncho", "Burgundy greatcoat", "Alpine sniper", "Scout rifle", "Pickaxe",
+            "Five logs", "Lighter", "Night-vision goggles", "Cooked meat", "12 pistol rounds", "Wooden table" })
+            Assert.IsNotNull(ItemIcons.ShopPicture(label), label);
+    }
+
+    [Test]
+    public void ShopSkinIsFreeOnFirstPurchaseAndWhenReequipped()
+    {
+        inventory.coins = 0;
         HuntProgress.AddXp(150);
         typeof(CastleShop).GetField("skinWeapon", Private).SetValue(shop, HuntWeapon.Shotgun);
-        typeof(CastleShop).GetField("discount", Private).SetValue(shop, 0.25f);
-        typeof(CastleShop).GetField("bargainUntil", Private).SetValue(shop, Time.time + 60f);
         var buy = typeof(CastleShop).GetMethod("BuySkin", Private);
         buy.Invoke(shop, new object[] { 1 });
-        Assert.AreEqual(977, inventory.coins);
+        Assert.IsTrue(inventory.OwnsSkin(HuntWeapon.Shotgun, 1));
         buy.Invoke(shop, new object[] { 1 });
-        Assert.AreEqual(977, inventory.coins);
+        Assert.AreEqual(0, inventory.coins);
     }
+
     [TestCase(0)]
     [TestCase(4)]
     public void ControllerRejectsLockedOrUnownedGun(int rank)

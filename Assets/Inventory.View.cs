@@ -764,6 +764,14 @@ public partial class Inventory
             case ItemKind.Rifle: return "ASSAULT RIFLE";
             case ItemKind.Sniper: return "SNIPER RIFLE";
             case ItemKind.Pistol: return "PISTOL";
+            case ItemKind.Scout: return "Scout rifle";
+            case ItemKind.Brush: return "Brush rifle";
+            case ItemKind.PatrolCarbine: return "Patrol carbine";
+            case ItemKind.Alpine: return "Alpine sniper";
+            case ItemKind.Sentinel: return "Sentinel sniper";
+            case ItemKind.Ridge: return "Ridgeline sniper";
+            case ItemKind.Carbine: return "Trail carbine";
+            case ItemKind.SportingRifle: return "Sporting rifle";
             case ItemKind.SMG: return "SMG";
             case ItemKind.Axe: return "HAND AXE";
             case ItemKind.FishingRod: return "FISHING ROD";
@@ -824,7 +832,7 @@ public partial class Inventory
             case ItemKind.Wood:
                 return "Chopped from trees (E). Feeds the campfire and builds shelter (B). A fire keeps you warm and predators away.";
             case ItemKind.FishingRod:
-                return "Select it, face the river or the lake and click to cast. When the float dips, click to strike, then hold to reel. Ease off when the line goes red or it snaps.";
+                return "Aim the crosshair at open water within 24 m and click to cast. When the float goes under, click to strike. Hold to reel, ease off during strong runs, and bring the fish within reach at the bank.";
             case ItemKind.RawFish:
                 return "Fresh from the water. Cook it on a lit fire (C). Raw fish is not worth the risk.";
             case ItemKind.CookedFish:
@@ -837,6 +845,14 @@ public partial class Inventory
                 return "A thirty-round assault rifle. Hold the trigger for full auto, tap it for accurate shots to medium range.";
             case ItemKind.Pistol:
                 return "Your sidearm. Twelve rounds, light and quick. Fine for rabbits and close work; get closer than you think.";
+            case ItemKind.Scout: return "Scout rifle. 10 rounds, 210 m range.";
+            case ItemKind.Brush: return "Brush rifle. 6 rounds, 145 m range.";
+            case ItemKind.PatrolCarbine: return "Patrol carbine. 20 rounds, 180 m range.";
+            case ItemKind.Alpine: return "Alpine sniper. 4 rounds, 480 m range.";
+            case ItemKind.Sentinel: return "Sentinel sniper. 7 rounds, 410 m range.";
+            case ItemKind.Ridge: return "Ridgeline sniper. 3 rounds, 600 m range.";
+            case ItemKind.Carbine: return "A light semi-automatic trail carbine.";
+            case ItemKind.SportingRifle: return "A scoped sporting rifle.";
             case ItemKind.SMG:
                 return "A compact submachine gun. Thirty rounds of full auto for charging boar and wolves at close range.";
             case ItemKind.Sniper:

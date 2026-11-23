@@ -7,7 +7,15 @@ public enum HuntWeapon
     Rifle = 2,
     Sniper = 3,
     Pistol = 4,
-    SMG = 5
+    SMG = 5,
+    Carbine = 6,
+    SportingRifle = 7,
+    Scout = 8,
+    Brush = 9,
+    PatrolCarbine = 10,
+    Alpine = 11,
+    Sentinel = 12,
+    Ridge = 13,
 }
 
 public struct WeaponModel
@@ -22,7 +30,7 @@ public struct WeaponModel
 
 public static class WeaponVisual
 {
-    public const int Count = 6;
+    public const int Count = 14;
 
     // Gun pack models (Resources/LowPolyGuns), one per weapon type, at real-world lengths.
     static readonly string[] PackNames = { null, "shotgun1", "assault1", "sniper1", "pistol1", "smg1" };
@@ -34,6 +42,14 @@ public static class WeaponVisual
     {
         switch (weapon)
         {
+            case HuntWeapon.Scout: return "Scout rifle";
+            case HuntWeapon.Brush: return "Brush rifle";
+            case HuntWeapon.PatrolCarbine: return "Patrol carbine";
+            case HuntWeapon.Alpine: return "Alpine sniper";
+            case HuntWeapon.Sentinel: return "Sentinel sniper";
+            case HuntWeapon.Ridge: return "Ridgeline sniper";
+            case HuntWeapon.Carbine: return "Trail carbine";
+            case HuntWeapon.SportingRifle: return "Sporting rifle";
             case HuntWeapon.Pistol: return "Pistol";
             case HuntWeapon.Shotgun: return "Combat shotgun";
             case HuntWeapon.SMG: return "SMG";
@@ -60,6 +76,22 @@ public static class WeaponVisual
                 model.rightGrip = new Vector3(0f, -0.03f, -0.01f);
                 model.leftGrip = new Vector3(-0.025f, -0.04f, 0.01f);
             }
+            // These contacts are on the textured pack meshes after normalization.
+            if (weapon == HuntWeapon.Sniper)
+            {
+                model.rightGrip = new Vector3(0.018f, -0.046f, -0.20f);
+                model.leftGrip = new Vector3(-0.018f, -0.012f, 0.16f);
+            }
+            else if (weapon == HuntWeapon.SMG || weapon == HuntWeapon.Rifle)
+            {
+                model.rightGrip = new Vector3(0.018f, -0.055f, -0.065f);
+                model.leftGrip = new Vector3(-0.015f, -0.004f, 0.18f);
+            }
+            else if (weapon == HuntWeapon.Shotgun)
+            {
+                model.rightGrip = new Vector3(0.018f, -0.010f, -0.11f);
+                model.leftGrip = new Vector3(-0.016f, -0.010f, 0.18f);
+            }
             return model;
         }
 
@@ -68,11 +100,24 @@ public static class WeaponVisual
 
         // Real-proportioned models: contoured stock, turned barrel, action, sights (and a scope on the sniper).
         Vector3 stock, muzzle;
-        GameObject root = weapon == HuntWeapon.Sniper
+        GameObject root = weapon >= HuntWeapon.Alpine || weapon == HuntWeapon.Sniper || weapon == HuntWeapon.SportingRifle
             ? GunForge.Sniper(out stock, out muzzle)
             : GunForge.Rifle(out stock, out muzzle);
         if (parent != null)
             root.transform.SetParent(parent, false);
+        if (weapon >= HuntWeapon.Scout)
+        {
+            Color finish = weapon switch {
+                HuntWeapon.Scout => new Color(0.41f, 0.48f, 0.31f),
+                HuntWeapon.Brush => new Color(0.62f, 0.31f, 0.14f),
+                HuntWeapon.PatrolCarbine => new Color(0.19f, 0.23f, 0.25f),
+                HuntWeapon.Alpine => new Color(0.75f, 0.81f, 0.83f),
+                HuntWeapon.Sentinel => new Color(0.48f, 0.42f, 0.29f),
+                _ => new Color(0.25f, 0.35f, 0.43f)
+            };
+            root.name = DisplayName(weapon);
+            root.transform.Find("Stock").GetComponent<Renderer>().sharedMaterial = MeshForge.Lit(root.name, finish, 0.32f);
+        }
         return Finish(root, stock, muzzle, 1f);
     }
 

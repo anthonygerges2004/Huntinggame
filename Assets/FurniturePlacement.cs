@@ -14,11 +14,6 @@ public class FurniturePlacement : MonoBehaviour
     public static void Begin()
     {
         if (Active || Inventory.Instance == null) return;
-        if (Inventory.Instance.wood < Price)
-        {
-            Inventory.Instance.ShowNotice("Need 6 wood for a table.");
-            return;
-        }
         current = new GameObject("Place purchased table").AddComponent<FurniturePlacement>();
         current.previewMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
         current.preview = BuildTable(current.previewMaterial, false);
@@ -61,11 +56,7 @@ public class FurniturePlacement : MonoBehaviour
             Inventory.Instance?.ShowNotice("Choose a clear, flat spot for the table.");
             return;
         }
-        if (Inventory.Instance == null || !Inventory.Instance.UseWood(Price))
-        {
-            Inventory.Instance?.ShowNotice("Need 6 wood for a table.");
-            return;
-        }
+        if (Inventory.Instance == null) return;
         Material wood = new Material(previewMaterial.shader);
         wood.color = new Color(0.43f, 0.27f, 0.13f);
         GameObject table = BuildTable(wood, true);
@@ -80,13 +71,13 @@ public class FurniturePlacement : MonoBehaviour
         GameHUD hud = GameHUD.Instance;
         if (hud == null || Inventory.IsOpen) return;
         hud.ShowShop("WOODEN TABLE", canPlace ? "PLACE IT ON CLEAR, LEVEL GROUND" : "<color=#FF6A5C>FIND CLEAR, LEVEL GROUND</color>",
-                     new[] { "Enter  Buy and place   6 wood", "Backspace  Cancel" });
+                     new[] { "Enter  Buy and place   FREE", "Backspace  Cancel" });
     }
 
     void OnGUI()
     {
         if (GameHUD.Instance != null || Inventory.IsOpen) return;
-        ScreenText.Centered("WOODEN TABLE - 6 wood", Screen.height * 0.73f, 24);
+        ScreenText.Centered("WOODEN TABLE - FREE", Screen.height * 0.73f, 24);
         ScreenText.Centered("Enter: buy and place   |   Backspace: cancel", Screen.height * 0.78f, 18);
         if (!canPlace) ScreenText.Centered("Find clear, level ground", Screen.height * 0.82f, 18);
     }

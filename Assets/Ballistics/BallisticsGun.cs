@@ -216,6 +216,8 @@ namespace HuntingGame.Ballistics
 
         void Resolve(RaycastHit hit, Vector3 direction, float speed, HashSet<Animal> shotHits)
         {
+            Villager villager = hit.collider.GetComponentInParent<Villager>();
+            if (villager != null) { villager.Hurt(); return; }
             bool heavy = false;
             bool bled = false;
             if (hit.collider.GetComponentInParent<HarvestableTree>() == null)

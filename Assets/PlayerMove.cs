@@ -106,9 +106,7 @@ public class PlayerMove : MonoBehaviour
         if (!InventoryWorldDrop.WoodInReach && !MountainHermit.TryTalk())
             RideableHorse.TryHandleMountKey(this);
 
-        float lookScale = 1f;
-        if (PlayerShotgun.IsAiming)
-            lookScale = Mathf.Lerp(1f, Mathf.Clamp(PlayerShotgun.AimFovScale, 0.18f, 1f), PlayerShotgun.Mount);
+        float lookScale = PlayerShotgun.ViewFovScale(views == null || views.IsFirstPerson);
         Vector2 look = Mouse.current.delta.ReadValue() * mouseSensitivity * lookScale * GameSettings.Sensitivity;
         if (GameSettings.InvertY)
             look.y = -look.y;
@@ -193,8 +191,7 @@ public class PlayerMove : MonoBehaviour
         SetNoise(move.sqrMagnitude > 0.0001f, sprinting);
 
         float currentSpeed = IsCrouching ? crouchSpeed : (sprinting ? runSpeed : speed);
-        if (PlayerShotgun.IsAiming)
-            currentSpeed *= 0.55f;
+        currentSpeed *= Mathf.Lerp(1f, 0.55f, PlayerShotgun.Mount);
         if (HuntingGame.Survival.SurvivalStats.Current != null)
             currentSpeed *= HuntingGame.Survival.SurvivalStats.Current.MoveSpeedMultiplier;
         currentSpeed *= Inventory.CarrySpeedMultiplier;

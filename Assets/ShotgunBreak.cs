@@ -12,6 +12,8 @@ public class ShotgunBreak : MonoBehaviour
     Transform spentRight;
     Transform freshLeft;
     Transform freshRight;
+    public Vector3 LoadingContact => freshRight.gameObject.activeSelf ? freshRight.position :
+        freshLeft.gameObject.activeSelf ? freshLeft.position : hinge.position;
 
     static Material hullMat;
     static Material brassMat;

@@ -95,7 +95,7 @@ public class HandAxeGrip : MonoBehaviour
     }
 
     public static bool TryPalmFrame(Transform hand, Transform index, Transform middle, Transform little,
-        out Vector3 center, out Quaternion rotation)
+        out Vector3 center, out Quaternion rotation, bool leftHand = false)
     {
         center = hand != null ? hand.position : Vector3.zero;
         rotation = hand != null ? hand.rotation : Quaternion.identity;
@@ -109,7 +109,7 @@ public class HandAxeGrip : MonoBehaviour
         along.Normalize();
         Vector3 palmNormal = Vector3.Cross(along, across).normalized;
         Vector3 knuckles = (index.position + middle.position + little.position) / 3f;
-        center = Vector3.Lerp(hand.position, knuckles, 0.85f) + palmNormal * 0.015f;
+        center = Vector3.Lerp(hand.position, knuckles, 0.85f) + palmNormal * (leftHand ? -0.015f : 0.015f);
         // Mesh +Y follows the handle toward the thumb, +Z follows the cutting edge.
         // Finger positions define both axes; raw bone axes differ across avatars.
         rotation = Quaternion.LookRotation(along, across);

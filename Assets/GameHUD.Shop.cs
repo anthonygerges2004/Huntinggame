@@ -11,7 +11,8 @@ using UnityEngine.UI;
 // Callers ask every frame from Update or LateUpdate; anything not asked for is hidden.
 public partial class GameHUD
 {
-    const int ShopRows = 9;
+    const int ShopRows = 13;
+    readonly RawImage[] shopPictures = new RawImage[ShopRows];
     const int WorldTags = 10;
 
     CanvasGroup shopGroup;
@@ -86,6 +87,11 @@ public partial class GameHUD
             Place(cap.rectTransform, new Vector2(0f, 0.5f), new Vector2(8f, 0f), new Vector2(26f, 20f), new Vector2(0f, 0.5f));
             TMP_Text key = Text(cap.rectTransform, "", 11.5f, new Color(0.08f, 0.08f, 0.09f), TextAlignmentOptions.Center, true);
             Stretch(key.rectTransform);
+            RawImage picture = new GameObject("Item picture", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            picture.transform.SetParent(row, false);
+            picture.raycastTarget = false;
+            Place(picture.rectTransform, new Vector2(0f, 0.5f), new Vector2(42f, 0f), new Vector2(30f, 30f), new Vector2(0f, 0.5f));
+            shopPictures[i] = picture;
             TMP_Text label = Text(row, "", 14f, TextMain, TextAlignmentOptions.MidlineLeft, false);
             label.overflowMode = TextOverflowModes.Ellipsis;
             label.richText = true;
@@ -167,6 +173,14 @@ public partial class GameHUD
             row.key.text = key;
             row.cap.rectTransform.sizeDelta = new Vector2(Mathf.Max(26f, key.Length * 8f + 10f), 20f);
             float labelX = hasKey ? row.cap.rectTransform.sizeDelta.x + 16f : 12f;
+            var picture = shopPictures[shown - 1];
+            picture.texture = ItemIcons.ShopPicture(label);
+            picture.color = Color.white;
+            if (label.Contains(" skin · "))
+                for (int skin = 1; skin < GunSkins.Count; skin++)
+                    if (label.StartsWith(GunSkins.Name(skin))) picture.color = GunSkins.Tint(skin);
+            picture.enabled = picture.texture != null;
+            if (picture.enabled) labelX = Mathf.Max(76f, labelX);
             row.label.rectTransform.anchoredPosition = new Vector2(labelX, 0f);
             row.label.text = label;
             row.label.color = hasKey ? TextMain : TextDim;

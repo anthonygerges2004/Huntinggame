@@ -46,6 +46,11 @@ public class FishingSpot : MonoBehaviour
 
     void Update()
     {
+        if (Inventory.RodInHand)
+        {
+            if (fishing) StopFishing();
+            return;
+        }
         if (player == null || cam == null || Keyboard.current == null || Inventory.IsOpen)
             return;
 
@@ -162,7 +167,7 @@ public class FishingSpot : MonoBehaviour
 
     void OnGUI()
     {
-        if (player == null || cam == null || BirdChallenge.Active || Inventory.IsOpen)
+        if (player == null || cam == null || BirdChallenge.Active || Inventory.IsOpen || Inventory.RodInHand)
             return;
 
         float y = Screen.height * 0.5f + 60f * ScreenText.Scale;

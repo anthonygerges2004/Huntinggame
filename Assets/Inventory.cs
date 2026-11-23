@@ -26,7 +26,15 @@ public partial class Inventory : MonoBehaviour
         SMG,
         FishingRod,
         RawFish,
-        CookedFish
+        CookedFish,
+        Carbine,
+        SportingRifle,
+        Scout,
+        Brush,
+        PatrolCarbine,
+        Alpine,
+        Sentinel,
+        Ridge,
     }
 
     struct Slot
@@ -39,7 +47,7 @@ public partial class Inventory : MonoBehaviour
 
     public static Inventory Instance;
     // True while the bag or the pause menu is open; gameplay input everywhere checks this.
-    public static bool IsOpen => GamePause.Active || (Instance != null && Instance.inventoryOpen);
+    public static bool IsOpen => GamePause.Active || CastleMarket.InCustody || (Instance != null && Instance.inventoryOpen);
 
     /// <summary>The fishing rod is out while its hotbar slot is selected.</summary>
     public static bool RodInHand
@@ -66,7 +74,7 @@ public partial class Inventory : MonoBehaviour
     /// <summary>A landed fish goes into the bag; false if there is no room.</summary>
     public bool AddFish(int amount = 1)
     {
-        return AddItem(ItemKind.RawFish, amount) == amount;
+        return amount > 0 && GetSpaceFor(ItemKind.RawFish) >= amount && AddItem(ItemKind.RawFish, amount) == amount;
     }
 
     public bool CookOneFish()
@@ -805,6 +813,14 @@ public partial class Inventory : MonoBehaviour
                 return "Sniper";
             case ItemKind.Pistol:
                 return "Pistol";
+            case ItemKind.Scout: return "Scout rifle";
+            case ItemKind.Brush: return "Brush rifle";
+            case ItemKind.PatrolCarbine: return "Patrol carbine";
+            case ItemKind.Alpine: return "Alpine sniper";
+            case ItemKind.Sentinel: return "Sentinel sniper";
+            case ItemKind.Ridge: return "Ridgeline sniper";
+            case ItemKind.Carbine: return "Carbine";
+            case ItemKind.SportingRifle: return "Sporting rifle";
             case ItemKind.SMG:
                 return "SMG";
             case ItemKind.Axe:
@@ -869,7 +885,7 @@ public partial class Inventory : MonoBehaviour
             ItemKind kind = slots[selectedHotbar].kind;
             weapon = ToWeapon(kind);
             if (kind == ItemKind.FishingRod)
-                line = "Fishing rod. Face the river or the lake and click to cast.";
+                line = "Fishing rod. Aim at open water and click to cast.";
             else if (kind == ItemKind.Axe)
                 line = AxeSwing.HasAxe ? "Hand axe. Click or E to chop, right-click to throw." : "Your axe is out there. Walk over it to pick it up.";
             else
@@ -994,9 +1010,9 @@ public partial class Inventory : MonoBehaviour
         return false;
     }
 
-    public bool TryAddWeapon(HuntWeapon weapon)
+    public bool TryAddWeapon(HuntWeapon weapon, bool fromShop = false)
     {
-        if (weapon == HuntWeapon.None || !HuntProgress.WeaponUnlocked(weapon) || OwnsWeapon(weapon))
+        if (weapon == HuntWeapon.None || (!fromShop && !HuntProgress.WeaponUnlocked(weapon)) || OwnsWeapon(weapon))
             return false;
 
         ItemKind kind = ItemKind.None;
@@ -1010,8 +1026,15 @@ public partial class Inventory : MonoBehaviour
             kind = ItemKind.Pistol;
         else if (weapon == HuntWeapon.SMG)
             kind = ItemKind.SMG;
-        if (kind == ItemKind.None)
-            return false;
+        else if (weapon == HuntWeapon.Scout) kind = ItemKind.Scout;
+        else if (weapon == HuntWeapon.Brush) kind = ItemKind.Brush;
+        else if (weapon == HuntWeapon.PatrolCarbine) kind = ItemKind.PatrolCarbine;
+        else if (weapon == HuntWeapon.Alpine) kind = ItemKind.Alpine;
+        else if (weapon == HuntWeapon.Sentinel) kind = ItemKind.Sentinel;
+        else if (weapon == HuntWeapon.Ridge) kind = ItemKind.Ridge;
+        else if (weapon == HuntWeapon.Carbine) kind = ItemKind.Carbine;
+        else if (weapon == HuntWeapon.SportingRifle) kind = ItemKind.SportingRifle;
+        if (kind == ItemKind.None) return false;
 
         return AddItem(kind, 1) == 1;
     }
@@ -1083,7 +1106,7 @@ public partial class Inventory : MonoBehaviour
 
     static bool IsWeapon(ItemKind kind)
     {
-        return kind == ItemKind.Shotgun || kind == ItemKind.Rifle || kind == ItemKind.Sniper || kind == ItemKind.Pistol || kind == ItemKind.SMG;
+        return kind == ItemKind.Shotgun || kind == ItemKind.Rifle || kind == ItemKind.Sniper || kind == ItemKind.Pistol || kind == ItemKind.SMG || kind == ItemKind.Carbine || kind == ItemKind.SportingRifle || (kind >= ItemKind.Scout && kind <= ItemKind.Ridge);
     }
 
     static HuntWeapon ToWeapon(ItemKind kind)
@@ -1098,6 +1121,14 @@ public partial class Inventory : MonoBehaviour
                 return HuntWeapon.Sniper;
             case ItemKind.Pistol:
                 return HuntWeapon.Pistol;
+            case ItemKind.Scout: return HuntWeapon.Scout;
+            case ItemKind.Brush: return HuntWeapon.Brush;
+            case ItemKind.PatrolCarbine: return HuntWeapon.PatrolCarbine;
+            case ItemKind.Alpine: return HuntWeapon.Alpine;
+            case ItemKind.Sentinel: return HuntWeapon.Sentinel;
+            case ItemKind.Ridge: return HuntWeapon.Ridge;
+            case ItemKind.Carbine: return HuntWeapon.Carbine;
+            case ItemKind.SportingRifle: return HuntWeapon.SportingRifle;
             case ItemKind.SMG:
                 return HuntWeapon.SMG;
             default:
@@ -1109,6 +1140,14 @@ public partial class Inventory : MonoBehaviour
     {
         switch (weapon)
         {
+            case HuntWeapon.Scout: return "Scout rifle.";
+            case HuntWeapon.Brush: return "Brush rifle.";
+            case HuntWeapon.PatrolCarbine: return "Patrol carbine.";
+            case HuntWeapon.Alpine: return "Alpine sniper.";
+            case HuntWeapon.Sentinel: return "Sentinel sniper.";
+            case HuntWeapon.Ridge: return "Ridgeline sniper.";
+            case HuntWeapon.Carbine: return "Trail carbine.";
+            case HuntWeapon.SportingRifle: return "Sporting rifle.";
             case HuntWeapon.Pistol:
                 return "Pistol. Twelve rounds, quick to draw.";
             case HuntWeapon.Shotgun:

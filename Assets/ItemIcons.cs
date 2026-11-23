@@ -11,6 +11,63 @@ public static class ItemIcons
     const int Size = 128;
     static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>();
 
+    public static Texture2D ShopPicture(string label)
+    {
+        string name = label.ToLowerInvariant();
+        if (name.Contains("rounds") || name.Contains("shells")) return Get("Ammo");
+        for (int i = 1; i < WeaponVisual.Count; i++)
+        {
+            var weapon = (HuntWeapon)i;
+            if (name.Contains(WeaponVisual.DisplayName(weapon).ToLowerInvariant()))
+                return WeaponIcons.Get(weapon);
+        }
+        if (name.Contains("logs")) return Get("Wood");
+        if (name.Contains("meat")) return Get(name.Contains("cooked") ? "CookedMeat" : "RawMeat");
+        if (name.Contains("bait")) return Get("SpoiledMeat");
+        if (name.Contains("pelt") && Inventory.Instance != null)
+        {
+            var pelts = Inventory.Instance.PeltsByValue();
+            foreach (var pelt in pelts)
+                if (name.StartsWith(pelt.Title.ToLowerInvariant() + " pelt")) return Goods(pelt, true);
+            if (name.StartsWith("sell ") && pelts.Count > 0) return Goods(pelts[0], true);
+        }
+        foreach (string kind in ShopItems)
+            if (name.Contains(kind)) return Get(kind);
+        return null;
+    }
+
+    static readonly string[] ShopItems = { "greatcoat", "poncho", "coat", "oilskin", "vest", "cap", "cloak", "scarf", "sash", "headband", "goggles", "lighter", "table", "pickaxe" };
+
+    static Shader ShopArt(string kind)
+    {
+        Color c = kind == "oilskin" ? new Color(0.87f,0.62f,0.17f) : kind == "cloak" ? new Color(0.32f,0.48f,0.33f) :
+            kind == "vest" ? new Color(0.62f,0.48f,0.33f) : new Color(0.47f,0.57f,0.62f);
+        Part Block(float x,float y,float w,float h,float angle = 0f) =>
+            Box(new Vector2(x,y),new Vector2(w,h),angle,c,c*0.65f);
+        Part Bar(float x,float y,float xx,float yy,float radius) =>
+            Round(new Vector2(x,y),new Vector2(xx,yy),radius,c,c*0.65f);
+        Part[] shapes;
+        switch (kind)
+        {
+            case "poncho": c = new Color(0.94f,0.62f,0.08f); shapes = new[]{Block(0,0,0.19f,0.25f),Bar(-0.10f,0.18f,-0.30f,-0.16f,0.09f),Bar(0.10f,0.18f,0.30f,-0.16f,0.09f)}; break;
+            case "greatcoat": c = new Color(0.56f,0.12f,0.23f); shapes = new[]{Block(0,-0.04f,0.19f,0.31f),Bar(-0.14f,0.16f,-0.25f,-0.09f,0.06f),Bar(0.14f,0.16f,0.25f,-0.09f,0.06f)}; break;
+            case "scarf": c = new Color(0.62f,0.22f,0.12f); shapes = new[]{Block(0,0.10f,0.23f,0.08f),Block(0.12f,-0.08f,0.07f,0.16f,-14f)}; break;
+            case "sash": c = new Color(0.32f,0.27f,0.62f); shapes = new[]{Block(0,0,0.32f,0.09f,20f),Block(-0.17f,-0.15f,0.06f,0.12f,-15f)}; break;
+            case "headband": c = new Color(0.80f,0.52f,0.16f); shapes = new[]{Bar(-0.23f,0.03f,0.23f,0.03f,0.055f),Bar(0.19f,0.02f,0.30f,-0.10f,0.035f)}; break;
+            case "Pistol": shapes = new[]{Block(0,0.06f,0.24f,0.05f),Block(-0.14f,-0.07f,0.055f,0.13f,-12f)}; break;
+            case "SMG": shapes = new[]{Block(0,0.05f,0.23f,0.055f),Block(-0.10f,-0.06f,0.04f,0.10f),Block(0.08f,-0.07f,0.04f,0.12f),Block(-0.30f,0.01f,0.10f,0.025f)}; break;
+            case "Ammo": shapes = new[]{Block(-0.16f,0,0.05f,0.24f),Block(0,0,0.05f,0.24f),Block(0.16f,0,0.05f,0.24f)}; break;
+            case "cap": shapes = new[]{Bar(-0.10f,0,0.10f,0,0.18f),Block(0,-0.11f,0.31f,0.05f)}; break;
+            case "goggles": shapes = new[]{Block(0,0.05f,0.36f,0.04f),Bar(-0.20f,0,-0.18f,0,0.13f),Bar(0.18f,0,0.20f,0,0.13f)}; break;
+            case "lighter": shapes = new[]{Block(0,-0.04f,0.14f,0.20f),Block(0,0.20f,0.11f,0.04f)}; break;
+            case "table": shapes = new[]{Block(0,0.12f,0.36f,0.06f),Block(-0.25f,-0.04f,0.04f,0.16f),Block(0.25f,-0.04f,0.04f,0.16f)}; break;
+            case "pickaxe": shapes = new[]{Bar(-0.22f,-0.32f,0.14f,0.22f,0.04f),Bar(-0.09f,0.31f,0.31f,0.10f,0.05f)}; break;
+            case "vest": shapes = new[]{Block(0,-0.07f,0.18f,0.20f),Block(-0.12f,0.15f,0.055f,0.10f),Block(0.12f,0.15f,0.055f,0.10f)}; break;
+            default: shapes = new[]{Block(0,-0.04f,0.16f,0.25f),Bar(-0.15f,0.16f,-0.29f,-0.04f,0.06f),Bar(0.15f,0.16f,0.29f,-0.04f,0.06f)}; break;
+        }
+        return Parts(0f, shapes);
+    }
+
     public static Texture2D Get(string kind)
     {
         if (string.IsNullOrEmpty(kind))
@@ -31,7 +88,16 @@ public static class ItemIcons
             case "RawFish": tex = Paint(RawFishIcon); break;
             case "CookedFish": tex = Paint(CookedFishIcon); break;
             case "FishingRod": tex = Paint(RodIcon); break;
-            default: tex = null; break;
+            case "Pistol": case "SMG": tex = Paint(ShopArt(kind)); break;
+            case "Carbine": tex = Paint(Parts(28f, GunParts(1))); break;
+            case "Scout": tex = Paint(Parts(28f, GunParts(1))); break;
+            case "Brush": tex = Paint(Parts(28f, GunParts(1))); break;
+            case "PatrolCarbine": tex = Paint(Parts(28f, GunParts(1))); break;
+            case "Alpine": tex = Paint(Parts(28f, GunParts(2))); break;
+            case "Sentinel": tex = Paint(Parts(28f, GunParts(2))); break;
+            case "Ridge": tex = Paint(Parts(28f, GunParts(2))); break;
+            case "SportingRifle": tex = Paint(Parts(28f, GunParts(2))); break;
+            default: tex = kind == "Ammo" || System.Array.IndexOf(ShopItems, kind) >= 0 ? Paint(ShopArt(kind)) : null; break;
         }
 
         if (tex != null)

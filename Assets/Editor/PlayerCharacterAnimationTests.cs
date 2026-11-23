@@ -6,6 +6,41 @@ using UnityEngine;
 public class PlayerCharacterAnimationTests
 {
     [Test]
+    public void FishingRod_StaysInTheVisiblePalmThroughoutAWalkingStride()
+    {
+        var character = Object.Instantiate(Resources.Load<GameObject>("Characters/Survivalist"));
+        try
+        {
+            Animator avatar = character.GetComponentInChildren<Animator>();
+            avatar.runtimeAnimatorController = Resources.Load<RuntimeAnimatorController>("Characters/SurvivalistMoves");
+            avatar.Rebind();
+            avatar.SetFloat("Speed", PlayerMove.WalkSpeed);
+            avatar.SetFloat("MotionSpeed", 1f);
+            avatar.SetBool("Grounded", true);
+            Transform hand = avatar.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform index = avatar.GetBoneTransform(HumanBodyBones.RightIndexProximal);
+            Transform middle = avatar.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+            Transform little = avatar.GetBoneTransform(HumanBodyBones.RightLittleProximal);
+            Transform rod = new GameObject("Cork grip").transform;
+            rod.SetParent(hand, false);
+            WeaponHold.SetWorldScale(rod, 1f);
+            for (int frame = 0; frame < 12; frame++)
+            {
+                float phase = frame / 12f;
+                avatar.Play("Idle Walk Run Blend", 0, phase);
+                avatar.Update(0f);
+                Quaternion carry = character.transform.rotation * Quaternion.Euler(-24f, 8f + Mathf.Sin(phase * 2f * Mathf.PI), 0f);
+                RodFishing.PlaceGrip(rod, carry, hand, index, middle, little);
+                Assert.IsTrue(HandAxeGrip.TryPalmFrame(hand, index, middle, little, out Vector3 palm, out Quaternion frameRotation));
+                Assert.Less(Vector3.Distance(rod.position, palm), 0.002f);
+                Assert.Less(Vector3.Angle(rod.forward, frameRotation * Vector3.up), 0.2f);
+                Assert.AreEqual(1.87f, Vector3.Distance(rod.position, rod.TransformPoint(Vector3.forward * 1.87f)), 0.01f);
+            }
+        }
+        finally { Object.DestroyImmediate(character); }
+    }
+
+    [Test]
     public void ForwardLocomotion_UsesPhysicalSpeedWithoutFastWalkPlayback()
     {
         var idle = SurvivalistBody.EvaluateMotion(0f, 0f, true, 0f, false);

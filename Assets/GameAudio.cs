@@ -127,18 +127,17 @@ public class GameAudio : MonoBehaviour
         Object.Destroy(go, clip.length / Mathf.Max(0.5f, src.pitch) + 0.2f);
     }
 
-    public static void Reload(HuntWeapon weapon)
+    public static void Reload()
     {
         if (Instance == null || !Instance.ready)
             return;
-        if (weapon == HuntWeapon.Shotgun)
-        {
-            Instance.player2D.PlayOneShot(Instance.breakOpen, 0.7f);
-            Instance.StartCoroutine(Instance.Later(0.55f, Instance.shellIn, 0.6f));
-            Instance.StartCoroutine(Instance.Later(0.78f, Instance.shellIn, 0.6f));
-        }
-        else
-            Instance.player2D.PlayOneShot(Instance.boltCycle, 0.7f);
+        Instance.player2D.PlayOneShot(Instance.breakOpen, 0.45f);
+    }
+
+    public static void ReloadContact(HuntWeapon weapon)
+    {
+        if (Instance == null || !Instance.ready) return;
+        Instance.player2D.PlayOneShot(GunReloadVisual.LoadsSingleRounds(weapon) ? Instance.shellIn : Instance.boltCycle, 0.6f);
     }
 
     public static void Hit()
@@ -209,12 +208,6 @@ public class GameAudio : MonoBehaviour
             data[i] = low * Mathf.Sin(t * Mathf.PI);
         }
         return Normalize(data, 0.5f);
-    }
-
-    System.Collections.IEnumerator Later(float seconds, AudioClip clip, float volume)
-    {
-        yield return new WaitForSeconds(seconds);
-        player2D.PlayOneShot(clip, volume);
     }
 
     // ---------------------------------------------------------------- per frame

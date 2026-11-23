@@ -125,6 +125,7 @@ public partial class GameHUD : MonoBehaviour
     int challengesDone;
 
     RectTransform crosshairRoot;
+    CanvasGroup crosshairOpacity;
     RectTransform crossLeft, crossRight, crossTop, crossBottom;
     float crossGap = 11f;
 
@@ -869,6 +870,7 @@ public partial class GameHUD : MonoBehaviour
         GameObject root = new GameObject("Crosshair", typeof(RectTransform));
         root.transform.SetParent(canvas.transform, false);
         crosshairRoot = root.GetComponent<RectTransform>();
+        crosshairOpacity = root.AddComponent<CanvasGroup>();
         Place(crosshairRoot, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(80f, 80f), new Vector2(0.5f, 0.5f));
 
         RectTransform dot = Tick(crosshairRoot, "Dot", new Vector2(3f, 3f));
@@ -898,6 +900,7 @@ public partial class GameHUD : MonoBehaviour
         bool show = !Inventory.IsOpen && !WoodBuilder.IsBuilding && !PlayerShotgun.ScopeIsUp;
         if (crosshairRoot.gameObject.activeSelf != show)
             crosshairRoot.gameObject.SetActive(show);
+        crosshairOpacity.alpha = PlayerView.IsFirstPerson() ? 1f - PlayerShotgun.Mount : 1f;
 
         bool aiming = PlayerShotgun.IsAiming;
         crossGap = Mathf.MoveTowards(crossGap, aiming ? 4f : 11f, dt * 50f);

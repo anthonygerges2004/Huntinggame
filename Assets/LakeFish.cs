@@ -74,6 +74,16 @@ public class LakeFish : MonoBehaviour
         speed = cruiseSpeed;
     }
 
+    public void FollowHook(Vector3 point)
+    {
+        Vector3 motion = Vector3.ProjectOnPlane(point - transform.position, Vector3.up);
+        if (motion.sqrMagnitude > 0.000001f)
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(motion),
+                1f - Mathf.Exp(-8f * Time.deltaTime));
+        lure = point;
+        transform.position = point;
+    }
+
     public void Release()
     {
         lure = null;

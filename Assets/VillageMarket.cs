@@ -64,7 +64,8 @@ public class VillageMarket : MonoBehaviour
         GameObject trade = new GameObject("Trade here");
         trade.transform.SetParent(decor, true);
         trade.transform.position = interaction;
-        trade.AddComponent<CastleShop>().Setup(food ? CastleShop.Kind.Meat : CastleShop.Kind.Wood, 2.2f, false);
+        CastleShop shop = trade.AddComponent<CastleShop>();
+        shop.Setup(food ? CastleShop.Kind.Meat : CastleShop.Kind.Wood, 2.2f, false);
 
         // Retain the original canopy, counter, baskets and crates; add a hanging identity sign.
         float signY = Mathf.Clamp(bounds.max.y - center.y - 0.4f, 1.8f, 3f);
@@ -93,6 +94,7 @@ public class VillageMarket : MonoBehaviour
         }
         if (keeper != null)
         {
+            shop.Keeper = keeper;
             keeper.role = Villager.Role.Shopkeeper;
             keeper.transform.SetPositionAndRotation(WorldGround.Snap(center - inward * 0.6f), Quaternion.LookRotation(inward));
             keeper.gameObject.name = village.title + (food ? " food seller" : " carpenter and timber seller");

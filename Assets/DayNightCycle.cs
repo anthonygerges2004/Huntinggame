@@ -27,6 +27,15 @@ public class DayNightCycle : MonoBehaviour
     public float AmbientLevel => ambientLevel;
     public float TimeOfDayNormalized => timeOfDay;
 
+    public void AdvanceToMorning()
+    {
+        if (timeOfDay >= 0.7f) Day++;
+        timeOfDay = 0.7f;
+        IsNight = false;
+        UpdateSkybox();
+        UpdateLighting();
+    }
+
     void Awake()
     {
         Instance = this;

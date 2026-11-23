@@ -25,6 +25,8 @@ public class PlayerBodyAnimation : MonoBehaviour
     float crouchBlend;
     float cycle;
     float speedBlend;
+    public float GroundGait => RideableHorse.IsRiding ? 0f : speedBlend * (1f - airBlend);
+    public float StridePhase => cycle;
     float airBlend;
     float fatiguePoseWeight;
     float throwTime = -1f;
@@ -334,12 +336,20 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         bool holdingShotgun = !riding && PlayerShotgun.IsEquipped;
         bool holdingAxe = !riding && AxeSwing.HasAxe && !holdingShotgun && Inventory.AxeInHand;
+        bool holdingRod = !riding && Inventory.RodInHand;
+        if (holdingRod)
+        {
+            hangR = -65f;
+            rightArmPitch = -12f - r * (3f * walkW + 5f * runW);
+            rightElbow = 70f + RodFishing.RodLift * 0.45f;
+        }
         float shotgunMount = holdingShotgun ? PlayerShotgun.Mount : 0f;
         float shotgunRecoil = holdingShotgun ? PlayerShotgun.RecoilKick : 0f;
         float shotgunPump = holdingShotgun ? PlayerShotgun.PumpPull : 0f;
         if (holdingShotgun)
         {
-            spinePitch += 10f * (1f - shotgunMount) - 22f * shotgunRecoil;
+            float carryLean = Mathf.Lerp(10f, 3f, Mathf.Clamp01(GroundGait));
+            spinePitch += carryLean * (1f - shotgunMount) - 22f * shotgunRecoil;
             spineTwist += 7f * (1f - shotgunMount);
             hipRoll += shotgunRecoil * 5f;
             rightArmPitch -= 18f * shotgunRecoil;
@@ -575,7 +585,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(leftFoot, leftFootRot, leftThigh * 0.35f + leftKnee * 0.15f, 0f, -leftThighRoll * 0.7f);
         Pose(rightFoot, rightFootRot, rightThigh * 0.35f + rightKnee * 0.15f, 0f, -rightThighRoll * 0.7f);
         PoseArmsAndHands(hangL, hangR, leftArmPitch, rightArmPitch, leftElbow, rightElbow,
-            acting ? actionYaw : 0f, holdingAxe || holdingShotgun,
+            acting ? actionYaw : 0f, holdingAxe || holdingShotgun || holdingRod,
             holdingAxe && (!acting || throwTime >= 0f), holdingShotgun && !acting,
             shotgunMount, shotgunRecoil, shotgunPump);
     }

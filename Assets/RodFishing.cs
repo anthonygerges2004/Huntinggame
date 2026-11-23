@@ -9,9 +9,10 @@ using UnityEngine.InputSystem;
 /// have their own weights and fight. A landed fish goes in the bag as raw fish to cook on a fire.
 /// Right-click reels in.
 /// </summary>
+[DefaultExecutionOrder(2100)] // Place the grip and line after the visible humanoid and camera settle.
 public class RodFishing : MonoBehaviour
 {
-    enum State { Idle, Casting, Waiting, Nibble, Bite, Fight }
+    enum State { Idle, Windup, Casting, Waiting, Nibble, Bite, Fight }
 
     struct Species
     {
@@ -37,25 +38,35 @@ public class RodFishing : MonoBehaviour
 
     const float MaxCast = 24f;
     const float MinCast = 3.5f;
+    const float SpoolLength = 32f;
+    const float WindupTime = 0.26f;
+    public static float RodLift { get; private set; }
 
     State state;
     float timer;
     Vector3 castFrom, castTo;
-    float castT;
-    bool river;
+    float flightTime, flightDuration;
+    LakeWater lake;
+    LakeFish interestedFish;
+    Vector3 current;
     Species hooked;
     float hookedKg;
-    float lineOut;      // metres of line between rod tip and fish
+    float lineOut;      // paid-out line, including slack
     float tension;      // 0..1, snaps at 1
     float surge;        // the fish's current pull
     float nextSurge;
 
     GameObject rodView, rodHand;
     Transform tipView, tipHand;
+    Transform crankView, crankHand, viewGrip;
+    FirstPersonGunHands viewHands;
+    SurvivalistBody visibleBody;
+    Transform hand, index, middle, little;
     GameObject bobber;
     LineRenderer line;
     Texture2D dot;
     float bobPhase;
+    float reelAngle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -76,7 +87,7 @@ public class RodFishing : MonoBehaviour
     static Material Mat(string key, Color c, float smooth) => MeshForge.Lit(key, c, smooth);
 
     // A carbon rod with cork handle, reel and guides, along +Z from the grip.
-    static GameObject BuildRod(out Transform tip)
+    static GameObject BuildRod(out Transform tip, out Transform crank)
     {
         GameObject root = new GameObject("FishingRod");
         Material carbon = Mat("RodCarbon", new Color(0.12f, 0.12f, 0.13f), 0.7f);
@@ -86,24 +97,38 @@ public class RodFishing : MonoBehaviour
 
         Part(root.transform, PrimitiveType.Cylinder, cork, new Vector3(0f, 0f, -0.05f), new Vector3(0.032f, 0.14f, 0.032f));
         Part(root.transform, PrimitiveType.Cylinder, carbon, new Vector3(0f, 0f, 0.55f), new Vector3(0.016f, 0.5f, 0.016f));
-        Part(root.transform, PrimitiveType.Cylinder, carbon, new Vector3(0f, 0f, 1.45f), new Vector3(0.009f, 0.42f, 0.009f));
+        Transform upper = new GameObject("Flexible tip section").transform;
+        upper.SetParent(root.transform, false);
+        upper.localPosition = Vector3.forward * 1.03f;
+        Part(upper, PrimitiveType.Cylinder, carbon, Vector3.forward * 0.42f, new Vector3(0.009f, 0.42f, 0.009f));
         Part(root.transform, PrimitiveType.Cylinder, wrap, new Vector3(0f, 0f, 0.12f), new Vector3(0.022f, 0.02f, 0.022f));
         GameObject reel = Part(root.transform, PrimitiveType.Cylinder, metal, new Vector3(0f, -0.06f, 0.02f), new Vector3(0.07f, 0.02f, 0.07f));
         reel.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
         Part(root.transform, PrimitiveType.Cube, metal, new Vector3(0f, -0.03f, 0.02f), new Vector3(0.012f, 0.05f, 0.02f));
+        crank = new GameObject("Reel crank").transform;
+        crank.SetParent(root.transform, false);
+        crank.localPosition = new Vector3(-0.033f, -0.06f, 0.02f);
+        Part(crank, PrimitiveType.Cube, metal, new Vector3(0f, -0.022f, 0f), new Vector3(0.012f, 0.052f, 0.012f));
+        Part(crank, PrimitiveType.Sphere, cork, new Vector3(-0.022f, -0.044f, 0f), new Vector3(0.052f, 0.021f, 0.021f));
         for (int i = 0; i < 4; i++)
-            Part(root.transform, PrimitiveType.Sphere, metal, new Vector3(0f, -0.02f, 0.4f + i * 0.4f), Vector3.one * 0.012f);
+        {
+            float z = 0.4f + i * 0.4f;
+            Transform section = i < 2 ? root.transform : upper;
+            Part(section, PrimitiveType.Sphere, metal, new Vector3(0f, -0.02f, i < 2 ? z : z - 1.03f), Vector3.one * 0.012f);
+        }
 
         tip = new GameObject("Tip").transform;
-        tip.SetParent(root.transform, false);
-        tip.localPosition = new Vector3(0f, 0f, 1.87f);
+        tip.SetParent(upper, false);
+        tip.localPosition = Vector3.forward * 0.84f;
         return root;
     }
 
     static GameObject Part(Transform parent, PrimitiveType type, Material mat, Vector3 pos, Vector3 scale)
     {
         GameObject g = GameObject.CreatePrimitive(type);
-        Object.Destroy(g.GetComponent<Collider>());
+        Collider collider = g.GetComponent<Collider>();
+        collider.enabled = false;
+        Object.Destroy(collider);
         g.transform.SetParent(parent, false);
         g.transform.localPosition = pos;
         if (type == PrimitiveType.Cylinder)
@@ -119,17 +144,29 @@ public class RodFishing : MonoBehaviour
         Camera cam = PlayerView.GetCamera();
         if (rodView == null && cam != null)
         {
-            rodView = BuildRod(out tipView);
+            rodView = BuildRod(out tipView, out crankView);
             rodView.transform.SetParent(cam.transform, false);
+            viewGrip = new GameObject("Cork grip").transform;
+            viewGrip.SetParent(rodView.transform, false);
+            viewGrip.localRotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
         }
-        if (rodHand == null)
+        Transform player = PlayerView.Body();
+        if (player != null && (hand == null || rodHand == null))
         {
-            Transform hand = HandBone();
-            if (hand != null)
+            visibleBody = player.GetComponent<SurvivalistBody>();
+            Animator rig = visibleBody != null ? visibleBody.VisibleAnimator : player.GetComponentInChildren<Animator>();
+            if (rig != null && rig.isHuman)
             {
-                rodHand = BuildRod(out tipHand);
+                hand = rig.GetBoneTransform(HumanBodyBones.RightHand);
+                index = rig.GetBoneTransform(HumanBodyBones.RightIndexProximal);
+                middle = rig.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+                little = rig.GetBoneTransform(HumanBodyBones.RightLittleProximal);
+            }
+            if (hand != null && rodHand == null)
+            {
+                rodHand = BuildRod(out tipHand, out crankHand);
                 rodHand.transform.SetParent(hand, false);
-                rodHand.transform.localPosition = Vector3.zero;
+                WeaponHold.SetWorldScale(rodHand.transform, 1f);
             }
         }
         if (bobber == null)
@@ -150,32 +187,20 @@ public class RodFishing : MonoBehaviour
         }
     }
 
-    // The visible character's right hand.
-    static Transform HandBone()
-    {
-        Transform body = PlayerView.Body();
-        if (body == null)
-            return null;
-        Animator best = null;
-        foreach (Animator a in body.GetComponentsInChildren<Animator>(true))
-        {
-            if (!a.isHuman) continue;
-            if (best == null || a.name.Contains("Survivalist")) best = a;
-        }
-        return best != null ? best.GetBoneTransform(HumanBodyBones.RightHand) : null;
-    }
-
     // ---------------------------------------------------------------- update
 
-    void Update()
+    void LateUpdate()
     {
-        bool holding = Inventory.RodInHand && !Inventory.IsOpen && !IntroCutscene.Playing
+        bool holding = Inventory.RodInHand && !Inventory.IsOpen && !IntroCutscene.Playing && !RideableHorse.IsRiding
             && (PlayerHealth.Instance == null || !PlayerHealth.Instance.isDead);
         if (holding)
             EnsureModels();
         bool firstPerson = PlayerView.IsFirstPerson();
         if (rodView != null) rodView.SetActive(holding && firstPerson);
         if (rodHand != null) rodHand.SetActive(holding && !firstPerson);
+        if (holding && firstPerson && rodView != null && viewHands == null)
+            viewHands = FirstPersonGunHands.Create(rodView.transform.parent, 1f);
+        if (viewHands != null) viewHands.gameObject.SetActive(holding && firstPerson);
 
         if (!holding)
         {
@@ -195,29 +220,31 @@ public class RodFishing : MonoBehaviour
         }
 
         float dt = Time.deltaTime;
+        if (state != State.Idle && state != State.Windup && state != State.Casting &&
+            Vector3.Distance(LineAnchor(), castTo) > SpoolLength)
+        {
+            Reset("You ran out of line.");
+            return;
+        }
         switch (state)
         {
             case State.Idle:
                 if (click) TryCast();
                 break;
 
+            case State.Windup:
+                timer -= dt;
+                if (timer <= 0f) Launch();
+                break;
+
             case State.Casting:
-                castT += dt / 0.7f;
-                float t = Mathf.Clamp01(castT);
-                Vector3 p = Vector3.Lerp(castFrom, castTo, t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * 3.5f;
-                bobber.transform.position = p;
-                if (t >= 1f)
-                {
-                    Splash(castTo, 8);
-                    state = State.Waiting;
-                    timer = Random.Range(river ? 3f : 4f, river ? 9f : 12f);
-                }
+                Fly(dt);
                 break;
 
             case State.Waiting:
                 Float(0.012f);
                 timer -= dt;
-                if (timer <= 0f) { state = State.Nibble; timer = Random.Range(0.8f, 1.8f); }
+                if (timer <= 0f && FishAtFloat()) { state = State.Nibble; timer = Random.Range(0.8f, 1.8f); }
                 break;
 
             case State.Nibble:
@@ -237,7 +264,14 @@ public class RodFishing : MonoBehaviour
                 bobber.transform.position = castTo - Vector3.up * 0.12f;
                 timer -= dt;
                 if (click) Hook();
-                else if (timer <= 0f) { state = State.Waiting; timer = Random.Range(3f, 7f); Notice("Missed it. Keep still, it may come back."); }
+                else if (timer <= 0f)
+                {
+                    if (interestedFish != null) interestedFish.Release();
+                    interestedFish = null;
+                    state = State.Waiting;
+                    timer = Random.Range(3f, 7f);
+                    Notice("Missed it. Keep still, it may come back.");
+                }
                 break;
 
             case State.Fight:
@@ -250,15 +284,62 @@ public class RodFishing : MonoBehaviour
 
     void PoseRods()
     {
+        var animation = PlayerBodyAnimation.Instance;
+        float gait = animation != null ? animation.GroundGait : 0f;
+        float stride = animation != null ? animation.StridePhase : 0f;
+        float sway = Mathf.Sin(stride) * gait;
+        float step = Mathf.Cos(2f * stride) * gait;
+        float targetLift = state == State.Fight ? 8f + 18f * tension : 0f;
+        if (state == State.Windup)
+            targetLift = 48f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(1f - timer / WindupTime));
+        RodLift = Mathf.Lerp(RodLift, targetLift, 1f - Mathf.Exp(-22f * Time.deltaTime));
         if (rodView != null)
         {
-            float lift = state == State.Fight ? 0.15f + tension * 0.1f : 0f;
-            float shake = state == State.Fight ? (Mathf.PerlinNoise(Time.time * 14f, 0f) - 0.5f) * tension * 0.04f : 0f;
-            rodView.transform.localPosition = new Vector3(0.24f + shake, -0.32f + lift * 0.2f, 0.45f);
-            rodView.transform.localRotation = Quaternion.Euler(-28f - lift * 40f, -8f, 0f);
+            rodView.transform.localPosition = new Vector3(0.24f + 0.012f * sway, -0.32f + 0.009f * step, 0.45f);
+            rodView.transform.localRotation = Quaternion.Euler(-22f - RodLift + step, -8f + sway, -sway);
         }
-        if (rodHand != null)
-            rodHand.transform.localRotation = Quaternion.Euler(-70f, 0f, 0f);
+        if (rodHand != null && rodHand.activeSelf)
+        {
+            Quaternion carry = PlayerView.Body().rotation * Quaternion.Euler(-24f - RodLift + step, 8f + sway, 0f);
+            PlaceGrip(rodHand.transform, carry, hand, index, middle, little);
+        }
+        bool firstPerson = PlayerView.IsFirstPerson();
+        Transform tip = firstPerson ? tipView : tipHand;
+        if (tip != null)
+        {
+            Transform section = tip.parent;
+            Vector3 pull = section.parent.InverseTransformDirection(castTo - section.position);
+            Quaternion flex = state == State.Fight && pull.sqrMagnitude > 0.001f
+                ? Quaternion.RotateTowards(Quaternion.identity, Quaternion.FromToRotation(Vector3.forward, pull), 24f * tension)
+                : Quaternion.identity;
+            section.localRotation = Quaternion.Slerp(section.localRotation, flex, 1f - Mathf.Exp(-14f * Time.deltaTime));
+        }
+        Transform crank = firstPerson ? crankView : crankHand;
+        if (crank != null)
+        {
+            if (state == State.Fight && Mouse.current != null && Mouse.current.leftButton.isPressed)
+                reelAngle = Mathf.Repeat(reelAngle + 360f * Time.deltaTime, 360f);
+            crank.localRotation = Quaternion.Euler(reelAngle, 0f, 0f);
+            Vector3 knob = crank.TransformPoint(new Vector3(-0.022f, -0.044f, 0f));
+            Quaternion wrist = Quaternion.LookRotation(crank.parent.right, crank.parent.forward);
+            if (firstPerson && viewHands != null)
+                viewHands.Pose(viewGrip, Vector3.zero, knob, wrist, 0f);
+            else if (!firstPerson && state != State.Idle && visibleBody != null)
+                visibleBody.PlaceReelHand(knob, wrist);
+        }
+    }
+
+    public static void PlaceGrip(Transform rod, Quaternion carry, Transform hand, Transform index,
+        Transform middle, Transform little)
+    {
+        Vector3 grip = hand.position;
+        if (HandAxeGrip.TryPalmFrame(hand, index, middle, little, out Vector3 center, out Quaternion palm))
+        {
+            Quaternion align = Quaternion.FromToRotation(palm * Vector3.up, carry * Vector3.forward);
+            hand.rotation = align * hand.rotation;
+            grip += align * (center - hand.position);
+        }
+        rod.SetPositionAndRotation(grip, carry);
     }
 
     Transform Tip()
@@ -270,74 +351,144 @@ public class RodFishing : MonoBehaviour
 
     void TryCast()
     {
-        Vector3 origin = PlayerView.Position() + Vector3.up * 1.5f;
-        Vector3 aim = PlayerView.AimDirection();
-        Vector3 flat = new Vector3(aim.x, 0f, aim.z);
-        if (flat.sqrMagnitude < 0.01f)
+        Camera camera = PlayerView.GetCamera();
+        if (camera == null || Tip() == null)
             return;
-        flat.Normalize();
-
-        // Aim higher to cast further.
-        float pitch = Mathf.Clamp01((aim.y + 0.5f) / 0.7f);
-        float want = Mathf.Lerp(MinCast + 2f, MaxCast, pitch);
-
-        Vector3 hit = Vector3.zero;
-        float best = float.MaxValue;
-        bool found = false;
-        for (float d = MinCast; d <= MaxCast + 4f; d += 0.5f)
+        Ray sight = camera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+        if (!TryCastTarget(sight, LineAnchor(), out Vector3 hit))
         {
-            Vector3 q = PlayerView.Position() + flat * d;
-            if (!WaterBodies.SurfaceAt(q, 0.6f, out float surface, out _))
-                continue;
-            float score = Mathf.Abs(d - want);
-            if (score < best)
-            {
-                best = score;
-                hit = new Vector3(q.x, surface + 0.02f, q.z);
-                found = true;
-                river = !InLake(q);
-            }
-        }
-
-        if (!found)
-        {
-            Notice("No water in reach. Walk to the river or the lake bank and face the water.");
+            Notice("Aim the crosshair at open water between 3.5 and 24 m away.");
             return;
         }
-
-        Transform tip = Tip();
-        castFrom = tip != null ? tip.position : origin;
         castTo = hit;
-        castT = 0f;
+        timer = WindupTime;
+        state = State.Windup;
+    }
+
+    static Vector3 LineAnchor() => PlayerView.Position() + Vector3.up * 1.2f;
+
+    public static bool TryCastTarget(Ray sight, Vector3 anchor, out Vector3 hit)
+    {
+        hit = default;
+        float reach = MaxCast + Vector3.Distance(anchor, sight.origin);
+        if (sight.direction.y >= 0f ||
+            !WaterBodies.SegmentSurface(sight.origin, sight.GetPoint(reach), out hit, out _))
+            return false;
+        float distance = Vector3.Distance(anchor, hit);
+        return distance >= MinCast && distance <= MaxCast &&
+            WaterBodies.GroundY(hit) <= hit.y - 0.3f && !Blocked(sight.origin, hit);
+    }
+
+    static bool Blocked(Vector3 from, Vector3 to)
+    {
+        Vector3 delta = to - from;
+        Transform player = PlayerView.Body();
+        foreach (RaycastHit hit in Physics.RaycastAll(from, delta.normalized, delta.magnitude,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (player != null && hit.transform.IsChildOf(player)) continue;
+            if (hit.collider.GetComponentInParent<LakeWater>() != null ||
+                hit.collider.GetComponentInParent<RiverWater>() != null) continue;
+            return true;
+        }
+        return false;
+    }
+
+    void Launch()
+    {
+        Transform tip = Tip();
+        if (tip == null) { Reset(null); return; }
+        castFrom = tip.position;
+        flightTime = 0f;
+        flightDuration = Mathf.Clamp(Vector3.Distance(castFrom, castTo) / 12f, 0.45f, 2f);
+        bobber.transform.position = castFrom;
         bobber.SetActive(true);
         state = State.Casting;
     }
 
-    static bool InLake(Vector3 p)
+    void Fly(float dt)
     {
-        foreach (LakeWater lake in WaterBodies.Lakes)
-            if (lake != null && lake.Inside(p, 0f))
-                return true;
-        return false;
+        flightTime = Mathf.Min(flightTime + dt, flightDuration);
+        float t = flightTime / flightDuration;
+        Vector3 next = Vector3.Lerp(castFrom, castTo, t)
+            + Vector3.up * (0.5f * Mathf.Abs(Physics.gravity.y) * flightTime * (flightDuration - flightTime));
+        Vector3 previous = bobber.transform.position;
+        if (Blocked(previous, next))
+        {
+            Reset("The float hit an obstacle. Find a clear cast.");
+            return;
+        }
+        bobber.transform.position = next;
+        if (flightTime < flightDuration) return;
+        lake = null;
+        foreach (var water in WaterBodies.Lakes)
+            if (water != null && water.Inside(castTo, 0f)) { lake = water; break; }
+        WaterBodies.SurfaceAt(castTo, 0f, out _, out current);
+        lineOut = Mathf.Min(SpoolLength, Vector3.Distance(LineAnchor(), castTo) + 2f);
+        Splash(castTo, 8);
+        state = State.Waiting;
+        timer = lake == null ? Random.Range(3f, 9f) : Random.Range(4f, 12f);
+        AttractFish();
+    }
+
+    void AttractFish()
+    {
+        if (lake == null) return;
+        interestedFish = lake.ClosestFreeFish(castTo);
+        if (interestedFish != null) interestedFish.GoTo(castTo - Vector3.up * 0.25f);
+    }
+
+    bool FishAtFloat()
+    {
+        if (lake == null) return true;
+        if (interestedFish == null)
+        {
+            AttractFish();
+            timer = 1f;
+        }
+        return interestedFish != null && interestedFish.AtLure;
+    }
+
+    bool MoveFloat(Vector3 destination)
+    {
+        if (!WaterBodies.SurfaceAt(destination, 0f, out float surface, out Vector3 flow) ||
+            WaterBodies.GroundY(destination) > surface - 0.12f)
+            return false;
+        castTo = new Vector3(destination.x, surface, destination.z);
+        current = flow;
+        return true;
     }
 
     void Float(float dip)
     {
+        Vector3 anchor = LineAnchor();
+        Vector3 next = castTo + current * Time.deltaTime;
+        Vector3 offset = next - anchor;
+        if (offset.magnitude > lineOut)
+        {
+            // A tethered float can still drift sideways in the current.
+            Vector3 horizontal = Vector3.ProjectOnPlane(offset, Vector3.up);
+            float radius = Mathf.Sqrt(Mathf.Max(0f, lineOut * lineOut - offset.y * offset.y));
+            next = anchor + horizontal.normalized * radius;
+        }
+        if ((next.x != castTo.x || next.z != castTo.z) && MoveFloat(next) && interestedFish != null)
+            interestedFish.GoTo(castTo - Vector3.up * 0.25f);
         bobPhase += Time.deltaTime * 2.2f;
         bobber.transform.position = castTo + Vector3.up * (Mathf.Sin(bobPhase) * 0.012f - dip);
     }
 
     void Hook()
     {
-        Species[] pool = river ? RiverFish : LakeFish;
+        Species[] pool = lake == null ? RiverFish : LakeFish;
         // Big fish are rarer.
         hooked = pool[Random.Range(0, pool.Length)];
         float r = Random.value;
         hookedKg = Mathf.Lerp(hooked.minKg, hooked.maxKg, r * r);
-        lineOut = Vector3.Distance(Tip() != null ? Tip().position : PlayerView.Position(), castTo);
+        lineOut = Vector3.Distance(LineAnchor(), castTo);
         tension = 0.25f;
         surge = 0f;
         nextSurge = Time.time + Random.Range(0.6f, 1.6f);
+        timer = 0f;
         state = State.Fight;
         Notice("Fish on! Hold the mouse to reel. Ease off when the line goes red.");
     }
@@ -345,8 +496,8 @@ public class RodFishing : MonoBehaviour
     void Fight(bool reeling, float dt)
     {
         float strength = hooked.fight * (0.6f + hookedKg / 4f);
-
-        // The fish surges in bursts, then tires a little.
+        timer += dt;
+        strength *= Mathf.Lerp(1f, 0.35f, Mathf.Clamp01(timer / 32f));
         if (Time.time >= nextSurge)
         {
             surge = Random.Range(0.6f, 1.2f) * strength;
@@ -354,45 +505,37 @@ public class RodFishing : MonoBehaviour
         }
         surge = Mathf.MoveTowards(surge, 0.2f * strength, dt * 0.6f);
 
+        Vector3 anchor = LineAnchor();
+        Vector3 outward = Vector3.ProjectOnPlane(castTo - anchor, Vector3.up).normalized;
+        Vector3 lateral = Vector3.Cross(Vector3.up, outward) * Mathf.Sin(timer * 1.7f);
+        float distance = Vector3.Distance(anchor, castTo);
         if (reeling)
-        {
-            lineOut -= dt * Mathf.Lerp(3.2f, 1.2f, Mathf.Clamp01(hookedKg / 7f)) * (1f - surge * 0.4f);
-            tension += dt * (0.18f + surge * 0.55f);
-        }
-        else
-        {
-            lineOut += dt * surge * 1.6f;
-            tension -= dt * 0.45f;
-        }
-        tension = Mathf.Clamp(tension, 0f, 1.05f);
+            lineOut = Mathf.Max(0.7f, lineOut - dt * 2.6f);
+        else if (distance > lineOut - 0.1f)
+            lineOut = Mathf.Min(SpoolLength, lineOut + dt * (1f + surge * 1.5f));
+
+        // Slack lets the fish run. A tight line pulls it toward the angler, including
+        // when the angler backs up. Fish position always stays in world space.
+        Vector3 drift = current * 0.45f + (outward + lateral * 0.8f) * surge;
+        float stretch = Mathf.Max(0f, distance - lineOut);
+        float pull = Mathf.Min(stretch * 7f, 4.8f);
+        if (!MoveFloat(castTo + (drift - outward * pull) * dt))
+            MoveFloat(castTo - outward * (pull * dt));
+
+        float load = stretch * 0.8f + Mathf.Min(stretch * 4f, 1f) * surge * 0.32f;
+        tension = Mathf.MoveTowards(tension, load, dt * (load > tension ? 0.7f : 1.2f));
 
         if (tension >= 1f)
         {
             Reset("The line snapped! The " + hooked.name + " got away.");
             return;
         }
-        if (lineOut > MaxCast + 8f)
-        {
-            Reset("It ran out all your line and threw the hook.");
-            return;
-        }
-
-        // The float follows the fish toward the bank, zig-zagging.
-        Vector3 player = PlayerView.Position();
-        Vector3 toFish = castTo - player;
-        toFish.y = 0f;
-        Vector3 dir = toFish.sqrMagnitude > 0.01f ? toFish.normalized : Vector3.forward;
-        Vector3 side = Vector3.Cross(Vector3.up, dir) * Mathf.Sin(Time.time * 1.7f) * Mathf.Min(3f, lineOut * 0.25f);
-        Vector3 at = player + dir * Mathf.Max(1.2f, lineOut) + side;
-        if (WaterBodies.SurfaceAt(at, 0f, out float surface, out _))
-            at.y = surface - 0.05f;
-        else
-            at.y = castTo.y;
-        bobber.transform.position = Vector3.Lerp(bobber.transform.position, at, dt * 4f);
+        bobber.transform.position = castTo - Vector3.up * 0.05f;
+        if (interestedFish != null) interestedFish.FollowHook(castTo - Vector3.up * 0.12f);
         if (Random.value < dt * 2f * surge)
             Splash(bobber.transform.position, 3);
 
-        if (lineOut <= 1.5f)
+        if (reeling && lineOut <= 3f && Vector3.Distance(anchor, castTo) <= 3f)
             Land();
     }
 
@@ -408,6 +551,11 @@ public class RodFishing : MonoBehaviour
 
         int count = hookedKg >= 3f ? 2 : 1;
         bool stored = Inventory.Instance != null && Inventory.Instance.AddFish(count);
+        if (stored && lake != null && interestedFish != null)
+        {
+            lake.Catch(interestedFish);
+            interestedFish = null;
+        }
         Splash(bobber.transform.position, 12);
         string kg = hookedKg.ToString("0.0") + " kg " + hooked.name;
         Reset(stored
@@ -418,10 +566,22 @@ public class RodFishing : MonoBehaviour
     void Reset(string message)
     {
         state = State.Idle;
+        if (interestedFish != null) interestedFish.Release();
+        interestedFish = null;
+        lake = null;
+        RodLift = 0f;
         tension = 0f;
         if (bobber != null) bobber.SetActive(false);
         if (line != null) line.enabled = false;
         if (message != null) Notice(message);
+    }
+
+    void OnDisable()
+    {
+        Reset(null);
+        if (rodView != null) rodView.SetActive(false);
+        if (rodHand != null) rodHand.SetActive(false);
+        if (viewHands != null) viewHands.gameObject.SetActive(false);
     }
 
     void DrawLine()
@@ -434,11 +594,13 @@ public class RodFishing : MonoBehaviour
         if (!show)
             return;
         Vector3 a = tip.position, b = bobber.transform.position;
-        float sag = state == State.Fight ? Mathf.Lerp(0.6f, 0.02f, tension) : 0.8f;
+        float slack = Mathf.Max(0f, lineOut - Vector3.Distance(LineAnchor(), castTo));
+        float sag = state == State.Casting ? 0.22f : Mathf.Min(0.65f, slack * 0.3f);
         for (int i = 0; i < line.positionCount; i++)
         {
             float t = i / (float)(line.positionCount - 1);
             Vector3 p = Vector3.Lerp(a, b, t) - Vector3.up * Mathf.Sin(t * Mathf.PI) * sag;
+            if (state != State.Casting) p.y = Mathf.Max(p.y, Mathf.Min(a.y, b.y));
             line.SetPosition(i, p);
         }
         line.material.color = state == State.Fight && tension > 0.8f
@@ -493,6 +655,7 @@ public class RodFishing : MonoBehaviour
         GUI.color = Color.white;
 
         string title = state == State.Fight ? "FISH ON  ·  " + Mathf.Max(0f, lineOut).ToString("0") + " m out"
+            : state == State.Casting || state == State.Windup ? "Casting"
             : state == State.Bite ? "BITE!  CLICK TO STRIKE"
             : state == State.Nibble ? "Something is nibbling…"
             : "Waiting for a bite   ·   right-click to reel in";

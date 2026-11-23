@@ -32,14 +32,14 @@ public partial class Inventory
     public bool BuyOrEquipSkin(HuntWeapon weapon, int skin, int price)
     {
         if (!ValidSkinWeapon(weapon) || skin < 0 || skin >= GunSkins.Count) return false;
-        if (!HuntProgress.WeaponUnlocked(weapon) || !OwnsWeapon(weapon))
+        if (!OwnsWeapon(weapon))
         {
             ShowNotice("Unlock and collect this gun before buying its skins.");
             return false;
         }
         if (!OwnsSkin(weapon, skin))
         {
-            if (price <= 0 || !SpendCoins(price))
+            if (price < 0 || (price > 0 && !SpendCoins(price)))
             {
                 ShowNotice("Need " + price + " coins for this skin.");
                 return false;

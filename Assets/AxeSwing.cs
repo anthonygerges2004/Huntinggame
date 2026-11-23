@@ -307,6 +307,8 @@ public class AxeSwing : MonoBehaviour
         Ray ray = PlayerView.AimRay();
         if (Physics.Raycast(ray, out RaycastHit hit, 2.2f, ~0, QueryTriggerInteraction.Ignore))
         {
+            Villager villager = hit.collider.GetComponentInParent<Villager>();
+            if (villager != null) { villager.Hurt(); return; }
             Animal animal = hit.collider.GetComponentInParent<Animal>();
             if (animal != null)
             {
@@ -393,6 +395,8 @@ public class AxeSwing : MonoBehaviour
         if (tree != null) tree.ChopAt(closest.point, closest.normal);
         else
         {
+            Villager villager = closest.collider.GetComponentInParent<Villager>();
+            if (villager != null) { villager.Hurt(); return; }
             Animal animal = closest.collider.GetComponentInParent<Animal>();
             BuildPiece piece = closest.collider.GetComponentInParent<BuildPiece>();
             if (animal != null) animal.Hit();

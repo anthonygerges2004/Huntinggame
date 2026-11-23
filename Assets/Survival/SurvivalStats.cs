@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 
 namespace HuntingGame.Survival
 {
+    [System.Flags]
+    public enum ClothingPiece { HuntingCoat = 1, Oilskin = 2, FieldVest = 4, WoolCap = 8, TrailCloak = 16, Scarf = 32, Sash = 64, Headband = 128, Poncho = 256, Greatcoat = 512 }
+
     // The player's body: food, water, body temperature, wetness and food poisoning.
     // Health is never drained by the clock - only by what those needs do to the body
     // (starving, dehydration, freezing, poisoning) and by injuries. When the body is
@@ -46,17 +49,28 @@ namespace HuntingGame.Survival
         public float Warmth01 => warmth;
         public float Wet01 => wet;
 
-        public bool HasHuntingCoat { get; private set; }
-        public bool HasOilskin { get; private set; }
+        [SerializeField] ClothingPiece ownedClothes, wornClothes;
+        public event System.Action ClothingChanged;
+        public bool Owns(ClothingPiece piece) => (ownedClothes & piece) != 0;
+        public bool Wears(ClothingPiece piece) => (wornClothes & piece) != 0;
+        public bool HasHuntingCoat => Owns(ClothingPiece.HuntingCoat);
+        public bool HasOilskin => Owns(ClothingPiece.Oilskin);
+        public void GiveHuntingCoat() => Wear(ClothingPiece.HuntingCoat);
+        public void GiveOilskin() => Wear(ClothingPiece.Oilskin);
 
-        public void GiveHuntingCoat()
+        public void Wear(ClothingPiece piece)
         {
-            HasHuntingCoat = true;
+            if (piece == ClothingPiece.Poncho || piece == ClothingPiece.Greatcoat || piece == ClothingPiece.TrailCloak)
+                wornClothes &= ~(ClothingPiece.Poncho | ClothingPiece.Greatcoat | ClothingPiece.TrailCloak);
+            ownedClothes |= piece;
+            wornClothes |= piece;
+            ClothingChanged?.Invoke();
         }
 
-        public void GiveOilskin()
+        public void TakeOff(ClothingPiece piece)
         {
-            HasOilskin = true;
+            wornClothes &= ~piece;
+            ClothingChanged?.Invoke();
         }
 
         public bool Starving => food <= 0f;
@@ -184,7 +198,7 @@ namespace HuntingGame.Survival
             else if (wading)
                 wet = Mathf.Max(wet, 0.6f);
             else if (raining && !byFire)
-                wet = Mathf.Min(1f, wet + dt / (HasOilskin ? 220f : 90f));
+                wet = Mathf.Min(1f, wet + dt / (Wears(ClothingPiece.Oilskin) ? 220f : 90f));
             else
                 wet = Mathf.Max(0f, wet - dt / Mathf.Max(1f, settings.dryingSeconds) * (byFire ? settings.fireDryingMultiplier : 1f));
 
@@ -205,7 +219,10 @@ namespace HuntingGame.Survival
                               : settings.overcastComfort;
                 if (Wet)
                     comfort -= 0.2f * wet;
-                if (HasHuntingCoat)
+                if (Wears(ClothingPiece.WoolCap)) comfort += 0.06f;
+                if (Wears(ClothingPiece.Scarf)) comfort += 0.04f;
+                if (Wears(ClothingPiece.TrailCloak) || Wears(ClothingPiece.Greatcoat) || Wears(ClothingPiece.Poncho)) comfort += 0.10f;
+                if (Wears(ClothingPiece.HuntingCoat))
                     comfort = Mathf.Min(1f, comfort + 0.2f);
 
                 if (warmth > comfort)

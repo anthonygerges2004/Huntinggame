@@ -108,6 +108,10 @@ public class SurvivalistBody : MonoBehaviour
         link.dstLeftLower = dst.GetBoneTransform(HumanBodyBones.LeftLowerArm);
         link.dstLeftHand = dst.GetBoneTransform(HumanBodyBones.LeftHand);
         link.dstRightUpper = dst.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        link.rightPalm = new CarryPalm(dstHand, dst.GetBoneTransform(HumanBodyBones.RightIndexProximal),
+            dst.GetBoneTransform(HumanBodyBones.RightMiddleProximal), dst.GetBoneTransform(HumanBodyBones.RightLittleProximal), false);
+        link.leftPalm = new CarryPalm(link.dstLeftHand, dst.GetBoneTransform(HumanBodyBones.LeftIndexProximal),
+            dst.GetBoneTransform(HumanBodyBones.LeftMiddleProximal), dst.GetBoneTransform(HumanBodyBones.LeftLittleProximal), true);
         link.VisibleAnimator = dst;
         link.moves = moveSet != null ? dst : null;
         link.controller = player.GetComponent<CharacterController>();
@@ -210,7 +214,7 @@ public class SurvivalistBody : MonoBehaviour
             bool throwing = PlayerBodyAnimation.ThrowTime >= 0f;
             float fullTarget = PlayerMove.IsCrouching || riding || (acting && !throwing)
                 ? 1f : DirectionalPoseWeight(localVelocity);
-            bool weapon = !riding && (PlayerShotgun.IsEquipped ||
+            bool weapon = !riding && (PlayerShotgun.IsEquipped || Inventory.RodInHand ||
                 (Inventory.AxeInHand && AxeSwing.HasAxe));
             float upperTarget = weapon || riding || acting || CarcassBackCarry.IsCarrying ||
                 InventoryWorldDrop.CollectingWood ? 1f : 0f;
@@ -225,9 +229,10 @@ public class SurvivalistBody : MonoBehaviour
 
             // Keep the clip's spine twist and shoulder rhythm under a two-handed carry.
             float torsoWeight = upperPoseWeight;
-            if (weapon && Inventory.AxeInHand && !PlayerShotgun.IsEquipped && !acting && !InventoryWorldDrop.CollectingWood)
+            if (weapon && !acting && !InventoryWorldDrop.CollectingWood && !CarcassBackCarry.IsCarrying)
             {
-                float gait = Mathf.Clamp01(new Vector2(localVelocity.x, localVelocity.z).magnitude / PlayerMove.WalkSpeed);
+                float gait = PlayerShotgun.IsEquipped ? PlayerShotgun.Instance.WalkingCarry :
+                    Mathf.Clamp01(new Vector2(localVelocity.x, localVelocity.z).magnitude / PlayerMove.WalkSpeed);
                 torsoWeight *= 1f - gait;
                 if (survival != null) torsoWeight = Mathf.Max(torsoWeight, Mathf.Max(survival.Fatigue01, survival.Shiver01));
             }
@@ -257,7 +262,123 @@ public class SurvivalistBody : MonoBehaviour
         ApplyRelaxedCrouchArms();
         StandOnGround();
         FollowHands();
+        if (Application.isPlaying) UpdateTailorClothes();
         HideOldRig();
+    }
+
+    GameObject woolCap, trailCloak, poncho, greatcoat;
+    void FitOuterwear(ref GameObject garment, bool worn, bool wide)
+    {
+        if (worn && garment == null)
+        {
+            garment = new GameObject(wide ? "Amber rain poncho" : "Burgundy greatcoat", typeof(MeshFilter), typeof(MeshRenderer));
+            garment.transform.SetParent(transform, false);
+            const int sides = 16;
+            var vertices = new Vector3[sides * 3];
+            var triangles = new int[sides * 12];
+            for (int i = 0; i < sides; i++)
+            {
+                float a = i * (2f * Mathf.PI / sides);
+                Vector3 ring = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                vertices[i] = Vector3.Scale(ring, new Vector3(0.13f,0,0.13f)) + Vector3.up * 0.19f;
+                vertices[i+sides] = Vector3.Scale(ring, new Vector3(0.27f,0,0.19f)) + Vector3.up * 0.09f;
+                vertices[i+2*sides] = Vector3.Scale(ring, new Vector3(wide ? 0.44f : 0.31f,0,0.25f)) - Vector3.up * (wide ? 0.46f : 0.77f);
+                for (int j = 0; j < 2; j++)
+                {
+                    int v = j*sides+i, next = j*sides+(i+1)%sides, k = i*12+j*6;
+                    triangles[k]=v; triangles[k+1]=next; triangles[k+2]=v+sides;
+                    triangles[k+3]=next; triangles[k+4]=next+sides; triangles[k+5]=v+sides;
+                }
+            }
+            var mesh = new Mesh { vertices = vertices, triangles = triangles };
+            mesh.RecalculateNormals();
+            garment.GetComponent<MeshFilter>().sharedMesh = mesh;
+            garment.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit(garment.name, wide ? new Color(0.94f,0.62f,0.08f) : new Color(0.56f,0.12f,0.23f), 0.22f);
+        }
+        if (garment == null) return;
+        garment.SetActive(worn && !PlayerView.IsFirstPerson());
+        if (garment.activeSelf)
+        {
+            Transform chest = VisibleAnimator.GetBoneTransform(HumanBodyBones.Chest);
+            if (chest != null) garment.transform.SetPositionAndRotation(chest.position, transform.rotation);
+        }
+    }
+    GameObject scarf, sash, headband;
+
+    void FitBand(ref GameObject model, bool worn, HumanBodyBones joint, float rise, Vector3 size, string label, Color color)
+    {
+        if (worn && model == null)
+        {
+            Transform bone = VisibleAnimator.GetBoneTransform(joint);
+            if (bone == null) return;
+            model = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            model.name = label;
+            var collider = model.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            model.transform.SetPositionAndRotation(bone.position + transform.up * rise, transform.rotation);
+            model.transform.localScale = size;
+            model.transform.SetParent(bone, true);
+            model.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit(label, color, 0.12f);
+        }
+        if (model != null) model.SetActive(worn && !PlayerView.IsFirstPerson());
+    }
+    Transform capBone, cloakBone;
+    Mesh cloakMesh;
+
+    void UpdateTailorClothes()
+    {
+        var wearer = HuntingGame.Survival.SurvivalStats.Current;
+        if (wearer == null || VisibleAnimator == null) return;
+        FitBand(ref scarf, wearer.Wears(HuntingGame.Survival.ClothingPiece.Scarf), HumanBodyBones.Neck,
+            0.015f, new Vector3(0.23f, 0.052f, 0.22f), "Rust wool scarf", new Color(0.62f, 0.22f, 0.12f));
+        FitBand(ref sash, wearer.Wears(HuntingGame.Survival.ClothingPiece.Sash), HumanBodyBones.Hips,
+            0.09f, new Vector3(0.37f, 0.055f, 0.28f), "Indigo waist sash", new Color(0.25f, 0.22f, 0.52f));
+        FitBand(ref headband, wearer.Wears(HuntingGame.Survival.ClothingPiece.Headband), HumanBodyBones.Head,
+            0.11f, new Vector3(0.23f, 0.019f, 0.25f), "Ochre headband", new Color(0.80f, 0.52f, 0.16f));
+        FitOuterwear(ref poncho, wearer.Wears(HuntingGame.Survival.ClothingPiece.Poncho), true);
+        FitOuterwear(ref greatcoat, wearer.Wears(HuntingGame.Survival.ClothingPiece.Greatcoat), false);
+        bool cap = wearer.Wears(HuntingGame.Survival.ClothingPiece.WoolCap);
+        bool cloak = wearer.Wears(HuntingGame.Survival.ClothingPiece.TrailCloak);
+        if (cap && woolCap == null)
+        {
+            capBone = VisibleAnimator.GetBoneTransform(HumanBodyBones.Head);
+            woolCap = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            woolCap.name = "Wool cap";
+            var collider = woolCap.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            woolCap.transform.SetParent(transform, false);
+            woolCap.transform.localScale = new Vector3(0.24f, 0.18f, 0.27f);
+            woolCap.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit("TailorWool", new Color(0.25f, 0.37f, 0.43f), 0.1f);
+        }
+        if (cloak && trailCloak == null)
+        {
+            cloakBone = VisibleAnimator.GetBoneTransform(HumanBodyBones.Chest);
+            trailCloak = new GameObject("Trail cloak", typeof(MeshFilter), typeof(MeshRenderer));
+            trailCloak.transform.SetParent(transform, false);
+            var mesh = new Mesh { name = "Draped cloak" };
+            mesh.vertices = new[] {
+                new Vector3(-0.21f, 0.05f, 0f), new Vector3(0f, 0.07f, -0.09f), new Vector3(0.21f, 0.05f, 0f),
+                new Vector3(-0.27f, -0.35f, -0.08f), new Vector3(0f, -0.35f, -0.22f), new Vector3(0.27f, -0.35f, -0.08f),
+                new Vector3(-0.33f, -0.76f, -0.15f), new Vector3(0f, -0.80f, -0.24f), new Vector3(0.33f, -0.76f, -0.15f) };
+            mesh.triangles = new[] { 0,1,3, 1,4,3, 1,2,4, 2,5,4, 3,4,6, 4,7,6, 4,5,7, 5,8,7 };
+            mesh.RecalculateNormals();
+            cloakMesh = mesh;
+            trailCloak.GetComponent<MeshFilter>().sharedMesh = mesh;
+            trailCloak.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit("TailorCloak", new Color(0.23f, 0.34f, 0.22f), 0.12f);
+        }
+        bool visible = !PlayerView.IsFirstPerson();
+        if (woolCap != null)
+        {
+            woolCap.SetActive(visible && cap && capBone != null);
+            if (woolCap.activeSelf) woolCap.transform.SetPositionAndRotation(capBone.position + transform.up * 0.16f, transform.rotation);
+        }
+        if (trailCloak != null)
+        {
+            trailCloak.SetActive(visible && cloak && cloakBone != null);
+            if (trailCloak.activeSelf) trailCloak.transform.SetPositionAndRotation(cloakBone.position + transform.up * 0.13f - transform.forward * 0.09f, transform.rotation);
+        }
     }
 
     void ApplyRelaxedCrouchArms()
@@ -416,6 +537,9 @@ public class SurvivalistBody : MonoBehaviour
         // Transfer the prop layout from the source shoulder before fitting either wrist.
         gun.position += dstRightUpper.position - playerGun.ThirdPersonAnchor;
         playerGun.GetGripTargets(out Vector3 right, out Vector3 left);
+        float carry = playerGun.CarryGripWeight;
+        rightPalm.Fit(dstHand, gun.rotation, carry, ref right);
+        leftPalm.Fit(dstLeftHand, Quaternion.LookRotation(gun.right + gun.up * 0.45f, gun.forward), carry, ref left);
         if (dstLeftUpper != null && dstLeftLower != null && dstLeftHand != null)
         {
             float reach = Vector3.Distance(dstLeftUpper.position, dstLeftLower.position)
@@ -431,6 +555,38 @@ public class SurvivalistBody : MonoBehaviour
         }
         FitWeaponHand(dstRightUpper, dstRightLower, dstHand, right, transform.right * 0.6f - transform.up);
         FitWeaponHand(dstLeftUpper, dstLeftLower, dstLeftHand, left, -transform.right * 0.6f - transform.up);
+    }
+
+    // Calibrate to the visible mesh. A wrist joint at the grip leaves the
+    // glove beside it, and imported hand bones have different local axes.
+    struct CarryPalm
+    {
+        Quaternion frame;
+        Vector3 offset;
+        bool mapped;
+
+        public CarryPalm(Transform hand, Transform index, Transform middle, Transform little, bool left)
+        {
+            mapped = HandAxeGrip.TryPalmFrame(hand, index, middle, little, out Vector3 center, out Quaternion worldFrame, left);
+            frame = mapped ? Quaternion.Inverse(hand.rotation) * worldFrame : Quaternion.identity;
+            offset = mapped ? hand.InverseTransformPoint(center) : Vector3.zero;
+        }
+
+        public void Fit(Transform hand, Quaternion grip, float weight, ref Vector3 target)
+        {
+            if (!mapped || weight <= 0f) return;
+            hand.rotation = Quaternion.Slerp(hand.rotation, grip * Quaternion.Inverse(frame), weight);
+            target -= hand.TransformVector(offset) * weight;
+        }
+    }
+
+    CarryPalm rightPalm, leftPalm;
+
+    public void PlaceReelHand(Vector3 knob, Quaternion rotation)
+    {
+        if (dstLeftHand == null) return;
+        leftPalm.Fit(dstLeftHand, rotation, 1f, ref knob);
+        FitWeaponHand(dstLeftUpper, dstLeftLower, dstLeftHand, knob, -transform.right * 0.6f - transform.up);
     }
 
     static void FitWeaponHand(Transform upper, Transform lower, Transform hand, Vector3 target, Vector3 elbowHint)
@@ -495,6 +651,9 @@ public class SurvivalistBody : MonoBehaviour
 
     void OnDestroy()
     {
+        if (poncho != null) Destroy(poncho.GetComponent<MeshFilter>().sharedMesh);
+        if (greatcoat != null) Destroy(greatcoat.GetComponent<MeshFilter>().sharedMesh);
+        if (cloakMesh != null) Destroy(cloakMesh);
         from?.Dispose();
         to?.Dispose();
     }
