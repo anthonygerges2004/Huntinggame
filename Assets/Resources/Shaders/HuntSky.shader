@@ -19,6 +19,8 @@ Shader "HuntingGame/Sky"
         _FogBlend ("Horizon Fog Blend", Range(0, 1)) = 0.85
         _Exposure ("Exposure", Range(0.2, 3)) = 1.1
         _Aurora ("Aurora", Range(0, 1)) = 0
+        _MoonTint ("Moon Tint", Color) = (0.85, 0.9, 1, 1)
+        _BloodMoon ("Blood Moon", Range(0, 1)) = 0
     }
 
     SubShader
@@ -37,7 +39,8 @@ Shader "HuntingGame/Sky"
 
             float4 _ZenithColor, _HorizonColor, _GroundColor, _SunColor, _CloudShade;
             float4 _SunDir;
-            float _SunSize, _GlowAmount, _Night, _CloudCover, _CloudSpeed, _FogBlend, _Exposure, _Aurora;
+            float _SunSize, _GlowAmount, _Night, _CloudCover, _CloudSpeed, _FogBlend, _Exposure, _Aurora, _BloodMoon;
+            float4 _MoonTint;
 
             struct appdata { float4 vertex : POSITION; };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
@@ -127,7 +130,9 @@ Shader "HuntingGame/Sky"
                     float md = dot(dir, moonDir);
                     float moonDisk = smoothstep(0.99955, 0.99975, md);
                     float moonGlow = pow(saturate(md), 180.0) * 0.25 + pow(saturate(md), 18.0) * 0.06;
-                    sky += float3(0.85, 0.9, 1.0) * (moonDisk * 1.4 + moonGlow) * _Night;
+                    // A blood moon is bigger in the glow and stains the sky around it red.
+                    sky += _MoonTint.rgb * (moonDisk * 1.4 + moonGlow * (1.0 + _BloodMoon * 2.5)) * _Night;
+                    sky += float3(0.25, 0.02, 0.01) * pow(saturate(md), 6.0) * _BloodMoon * _Night;
                 }
 
                 // Aurora: slow green-violet curtains rippling across the northern sky on spirit nights.

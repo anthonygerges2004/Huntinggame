@@ -7,6 +7,7 @@ public static class GameSettings
     const string FovKey = "HG.Fov";
     const string VolumeKey = "HG.Volume";
     const string InvertKey = "HG.InvertY";
+    const string TestingKey = "HG.TestingMode";
 
     public const float MinSensitivity = 0.2f;
     public const float MaxSensitivity = 3f;
@@ -17,6 +18,7 @@ public static class GameSettings
     static float sensitivity = 1f;
     static float fov = -1f;
     static float volume = 1f;
+    static bool testing = true;
     static bool invertY;
 
     /// <summary>Multiplier on the base mouse look speed.</summary>
@@ -45,6 +47,13 @@ public static class GameSettings
         set { Load(); invertY = value; PlayerPrefs.SetInt(InvertKey, value ? 1 : 0); }
     }
 
+    /// <summary>Testing mode: the castle market is free. Off for real play (prices in coins).</summary>
+    public static bool TestingMode
+    {
+        get { Load(); return testing; }
+        set { Load(); testing = value; PlayerPrefs.SetInt(TestingKey, value ? 1 : 0); PlayerPrefs.Save(); }
+    }
+
     public static void Save()
     {
         PlayerPrefs.Save();
@@ -60,6 +69,7 @@ public static class GameSettings
         fov = PlayerPrefs.GetFloat(FovKey, -1f);
         volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 1f));
         invertY = PlayerPrefs.GetInt(InvertKey, 0) == 1;
+        testing = PlayerPrefs.GetInt(TestingKey, 1) == 1; // on by default while the game is in testing
         AudioListener.volume = volume;
     }
 }

@@ -160,6 +160,8 @@ public partial class Inventory : MonoBehaviour
     Slot[] slots = new Slot[SlotCount];
     float spoilTimer;
     string notice;
+    readonly System.Collections.Generic.List<string> heldNotices = new System.Collections.Generic.List<string>();
+    float nextHeldNotice;
     float noticeUntil;
     bool inventoryOpen;
 
@@ -244,6 +246,13 @@ public partial class Inventory : MonoBehaviour
 
     void Update()
     {
+        if (heldNotices.Count > 0 && !IntroCutscene.Playing && Time.time >= nextHeldNotice)
+        {
+            string held = heldNotices[0];
+            heldNotices.RemoveAt(0);
+            nextHeldNotice = Time.time + 3.5f;
+            ShowNotice(held);
+        }
         if (Time.time >= nextRankRewardCheck)
         {
             nextRankRewardCheck = Time.time + 1f;
@@ -667,6 +676,12 @@ public partial class Inventory : MonoBehaviour
 
     public void ShowNotice(string text)
     {
+        // Nothing interrupts the opening film: hold messages and replay them after it.
+        if (IntroCutscene.Playing)
+        {
+            if (!heldNotices.Contains(text)) heldNotices.Add(text);
+            return;
+        }
         if (GameHUD.Instance != null && GameHUD.Instance.Toast(text))
             return;
 

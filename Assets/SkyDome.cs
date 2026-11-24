@@ -70,6 +70,8 @@ public class SkyDome : MonoBehaviour
         sky.SetFloat("_FogBlend", Mathf.Lerp(0.75f, 0.95f, cover));
         sky.SetFloat("_Exposure", Mathf.Lerp(1.15f, 1f, night));
         sky.SetFloat("_Aurora", WildLegends.AuroraAmount * night);
+        sky.SetFloat("_BloodMoon", BloodMoon.Amount);
+        sky.SetColor("_MoonTint", Color.Lerp(new Color(0.85f, 0.9f, 1f), new Color(1f, 0.28f, 0.16f), BloodMoon.Amount));
     }
 
     void OnDestroy()

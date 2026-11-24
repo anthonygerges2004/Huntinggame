@@ -61,28 +61,32 @@ public class WildLegends : MonoBehaviour
     {
         yield return new WaitForSeconds(1f); // terrain and water settled
         GameObject tent = GameObject.Find("FCP_Tent_Type1_Color1");
-        camp = tent != null ? tent.transform.position : PlayerView.Position();
-        BuildCircle(FindHill());
+        // Measured from where the player actually spawns, so the stones are close by.
+        Transform body = PlayerView.Body();
+        camp = body != null ? body.position : (tent != null ? tent.transform.position : PlayerView.Position());
+        Vector3 hill = FindHill();
+        BuildCircle(hill);
+        Debug.Log("[WildLegends] Stone circle built " + Mathf.RoundToInt(Vector3.Distance(Flat(hill), Flat(camp))) + " m from spawn at " + hill);
     }
 
     // ---------------------------------------------------------------- stone circle
 
     Vector3 FindHill()
     {
-        Vector3 best = camp + Vector3.forward * 300f;
+        Vector3 best = WorldGround.Snap(camp + Vector3.forward * 100f);
         float bestScore = float.MinValue;
         for (int a = 0; a < 24; a++)
         {
-            for (float d = 220f; d <= 620f; d += 40f)
+            for (float d = 70f; d <= 160f; d += 15f)
             {
                 Vector3 p = camp + Quaternion.Euler(0f, a * 15f, 0f) * Vector3.forward * d;
                 if (!WorldGround.TryGetGround(p, out Vector3 g, out Vector3 n))
                     continue;
-                if (WaterBodies.InsideWater(g) || n.y < 0.88f)
+                if (WaterBodies.InsideWater(g) || n.y < 0.85f)
                     continue; // needs a fairly level hilltop
                 if (Physics.OverlapSphere(g + Vector3.up * 3f, 10f, ~0, QueryTriggerInteraction.Ignore).Length > 1)
                     continue; // something built there already
-                float score = g.y - d * 0.02f;
+                float score = g.y * 0.5f - d * 0.08f; // a rise nearby beats a peak far away
                 if (score > bestScore) { bestScore = score; best = g; }
             }
         }
@@ -178,7 +182,7 @@ public class WildLegends : MonoBehaviour
 
         Vector3 player = PlayerView.Position();
         float toCircle = Vector3.Distance(player, CirclePosition);
-        if (toCircle < 70f && GameHUD.Instance != null)
+        if (toCircle < 250f && GameHUD.Instance != null)
             GameHUD.Instance.ShowWorldTag(CirclePosition + Vector3.up * 5f, "THE STONE CIRCLE",
                 spiritNight ? "Something waits here tonight" : Mathf.RoundToInt(toCircle) + " m");
 
@@ -371,7 +375,7 @@ public class WildLegends : MonoBehaviour
 
     static Material glow;
 
-    static Material GlowMaterial()
+    internal static Material GlowMaterial()
     {
         if (glow != null) return glow;
         const int s = 32;

@@ -277,33 +277,33 @@ public class CampfireFireEffects : MonoBehaviour
         CreateSmokeLayer(
             parent,
             "SmokePlume",
-            localY: 0.22f,
-            rate: 14f,
-            maxParticles: 48,
-            lifetimeMin: 2.4f,
-            lifetimeMax: 4.2f,
-            speedMin: 0.55f,
-            speedMax: 1.05f,
-            sizeMin: 0.12f,
-            sizeMax: 0.28f,
-            shapeRadius: 0.14f,
-            alphaPeak: 0.38f,
+            localY: 0.3f,
+            rate: 5.5f,
+            maxParticles: 28,
+            lifetimeMin: 3.2f,
+            lifetimeMax: 5f,
+            speedMin: 0.35f,
+            speedMax: 0.65f,
+            sizeMin: 0.18f,
+            sizeMax: 0.32f,
+            shapeRadius: 0.1f,
+            alphaPeak: 0.08f,
             warmCore: true);
 
         CreateSmokeLayer(
             parent,
             "SmokeHaze",
-            localY: 0.45f,
-            rate: 4f,
-            maxParticles: 16,
+            localY: 0.6f,
+            rate: 0.8f,
+            maxParticles: 6,
             lifetimeMin: 4f,
-            lifetimeMax: 6.5f,
-            speedMin: 0.18f,
-            speedMax: 0.42f,
-            sizeMin: 0.55f,
-            sizeMax: 1.05f,
-            shapeRadius: 0.22f,
-            alphaPeak: 0.16f,
+            lifetimeMax: 6f,
+            speedMin: 0.15f,
+            speedMax: 0.3f,
+            sizeMin: 0.6f,
+            sizeMax: 1f,
+            shapeRadius: 0.15f,
+            alphaPeak: 0.045f,
             warmCore: false);
     }
 
@@ -323,7 +323,8 @@ public class CampfireFireEffects : MonoBehaviour
         float alphaPeak,
         bool warmCore)
     {
-        Material mat = ParticleMaterial(new Color(1f, 1f, 1f, alphaPeak), additive: false, softSmoke: true);
+        // Opacity is set once, in the particle colour; the material stays neutral.
+        Material mat = ParticleMaterial(Color.white, additive: false, softSmoke: true);
         if (mat == null)
             return;
 
@@ -340,10 +341,10 @@ public class CampfireFireEffects : MonoBehaviour
         main.startSize = new ParticleSystem.MinMaxCurve(sizeMin, sizeMax);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         main.startColor = warmCore
-            ? new Color(0.98f, 0.96f, 0.93f, alphaPeak * 0.85f)
-            : new Color(0.94f, 0.94f, 0.96f, alphaPeak);
+            ? new Color(0.68f, 0.68f, 0.7f, alphaPeak)
+            : new Color(0.62f, 0.63f, 0.67f, alphaPeak);
         main.maxParticles = maxParticles;
-        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.gravityModifier = warmCore ? -0.03f : -0.015f;
 
         var emission = ps.emission;
@@ -360,15 +361,17 @@ public class CampfireFireEffects : MonoBehaviour
 
         var velocity = ps.velocityOverLifetime;
         velocity.enabled = true;
-        velocity.space = ParticleSystemSimulationSpace.Local;
+        velocity.space = ParticleSystemSimulationSpace.World;
         AnimationCurve rise = new AnimationCurve(
             new Keyframe(0f, 1f),
-            new Keyframe(0.35f, 0.75f),
-            new Keyframe(1f, 0.25f));
-        AnimationCurve still = AnimationCurve.Constant(0f, 1f, 0f);
-        velocity.x = new ParticleSystem.MinMaxCurve(1f, still);
+            new Keyframe(0.35f, 0.7f),
+            new Keyframe(1f, 0.2f));
+        // A light breeze leans the column over as it climbs.
+        AnimationCurve drift = new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(0.4f, 0.25f), new Keyframe(1f, 0.55f));
+        AnimationCurve driftZ = new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(1f, 0.2f));
+        velocity.x = new ParticleSystem.MinMaxCurve(1f, drift);
         velocity.y = new ParticleSystem.MinMaxCurve(1f, rise);
-        velocity.z = new ParticleSystem.MinMaxCurve(1f, still);
+        velocity.z = new ParticleSystem.MinMaxCurve(1f, driftZ);
 
         var rotation = ps.rotationOverLifetime;
         rotation.enabled = true;
@@ -399,16 +402,16 @@ public class CampfireFireEffects : MonoBehaviour
             gradient.SetKeys(
                 new[]
                 {
-                    new GradientColorKey(new Color(0.98f, 0.95f, 0.9f), 0f),
-                    new GradientColorKey(new Color(0.88f, 0.88f, 0.9f), 0.45f),
-                    new GradientColorKey(new Color(0.72f, 0.74f, 0.78f), 1f)
+                    new GradientColorKey(new Color(0.75f, 0.74f, 0.74f), 0f),
+                    new GradientColorKey(new Color(0.66f, 0.67f, 0.7f), 0.45f),
+                    new GradientColorKey(new Color(0.6f, 0.62f, 0.67f), 1f)
                 },
                 new[]
                 {
                     new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(alphaPeak, 0.08f),
-                    new GradientAlphaKey(alphaPeak * 0.75f, 0.35f),
-                    new GradientAlphaKey(alphaPeak * 0.35f, 0.72f),
+                    new GradientAlphaKey(1f, 0.12f),
+                    new GradientAlphaKey(0.55f, 0.4f),
+                    new GradientAlphaKey(0.15f, 0.75f),
                     new GradientAlphaKey(0f, 1f)
                 });
         }
@@ -423,8 +426,8 @@ public class CampfireFireEffects : MonoBehaviour
                 new[]
                 {
                     new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(alphaPeak * 0.6f, 0.15f),
-                    new GradientAlphaKey(alphaPeak * 0.45f, 0.5f),
+                    new GradientAlphaKey(0.6f, 0.15f),
+                    new GradientAlphaKey(0.45f, 0.5f),
                     new GradientAlphaKey(0f, 1f)
                 });
         }
@@ -455,8 +458,8 @@ public class CampfireFireEffects : MonoBehaviour
         var noise = ps.noise;
         noise.enabled = true;
         noise.separateAxes = false;
-        noise.strength = warmCore ? 0.28f : 0.42f;
-        noise.frequency = warmCore ? 0.55f : 0.35f;
+        noise.strength = warmCore ? 0.45f : 0.5f;
+        noise.frequency = warmCore ? 0.4f : 0.3f;
         noise.scrollSpeed = warmCore ? 0.35f : 0.22f;
         noise.damping = true;
         noise.octaveCount = warmCore ? 2 : 3;

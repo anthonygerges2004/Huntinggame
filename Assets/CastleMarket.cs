@@ -283,6 +283,61 @@ public class CastleMarket : MonoBehaviour
 
 public class CastleShop : MonoBehaviour
 {
+    // ---------------------------------------------------------------- prices
+    // Testing mode (Escape > Settings) makes the whole market free; otherwise everything
+    // costs coins, earned by selling pelts and meat.
+    public static bool FreeMarket => GameSettings.TestingMode;
+
+    static string Tag(int coins) => FreeMarket ? "FREE" : coins + " coins";
+
+    static bool Charge(int coins)
+    {
+        if (FreeMarket || coins <= 0)
+            return true;
+        Inventory inv = Inventory.Instance;
+        if (inv == null)
+            return false;
+        if (inv.coins < coins || !inv.SpendCoins(coins))
+        {
+            Notice("Need " + coins + " coins. Sell pelts at the tanner and meat at the butcher.");
+            return false;
+        }
+        return true;
+    }
+
+    static void Refund(int coins)
+    {
+        if (!FreeMarket && coins > 0 && Inventory.Instance != null)
+            Inventory.Instance.RefundCoins(coins);
+    }
+
+    static int GunPrice(HuntWeapon w)
+    {
+        switch (w)
+        {
+            case HuntWeapon.Pistol: return 20;
+            case HuntWeapon.Shotgun: return 45;
+            case HuntWeapon.SMG: return 70;
+            case HuntWeapon.Brush: return 75;
+            case HuntWeapon.Carbine: return 85;
+            case HuntWeapon.Scout: return 95;
+            case HuntWeapon.PatrolCarbine: return 100;
+            case HuntWeapon.Rifle: return 110;
+            case HuntWeapon.SportingRifle: return 120;
+            case HuntWeapon.Sniper: return 160;
+            case HuntWeapon.Alpine: return 180;
+            case HuntWeapon.Sentinel: return 200;
+            case HuntWeapon.Ridge: return 240;
+            default: return 60;
+        }
+    }
+
+    static int AmmoPrice(HuntWeapon w) => Mathf.Max(3, GunPrice(w) / 12);
+    static int SkinPrice(int skin) => Mathf.Max(GunSkins.Price(skin), 20 + skin * 10);
+    static readonly int[] ClothesPrice = { 35, 30, 25, 15, 45, 12, 12, 10, 28, 60 };
+    const int SmallLogsPrice = 6, LargeLogsPrice = 9, RawMeatPrice = 6, CookedMeatPrice = 9;
+    const int PickaxePrice = 15, BaitPrice = 6, LighterPrice = 18, LighterRentPrice = 3;
+
     public enum Kind
     {
         Guns,
@@ -416,7 +471,7 @@ public class CastleShop : MonoBehaviour
 
         string status = ShopKind == Kind.Tack
             ? (RideableHorse.IsRiding ? "FITTING YOUR MOUNT" : "RIDE YOUR HORSE HERE FOR A FITTING")
-            : "FREE MARKET";
+            : FreeMarket ? "FREE MARKET (TESTING)" : (Inventory.Instance != null ? Inventory.Instance.coins + " COINS" : "");
         hud.ShowShop(Title(), status, OfferLines(), saddler != null ? saddler.Icons : null);
     }
 
@@ -549,9 +604,13 @@ public class CastleShop : MonoBehaviour
     void TickWood()
     {
         if (Keyboard.current.digit1Key.wasPressedThisFrame)
-            Notice("Collected " + Inventory.Instance.GiveWood(3) + " wood.");
+        {
+            if (Charge(SmallLogsPrice)) Notice("Collected " + Inventory.Instance.GiveWood(3) + " wood.");
+        }
         else if (Keyboard.current.digit2Key.wasPressedThisFrame)
-            Notice("Collected " + Inventory.Instance.GiveWood(5) + " wood.");
+        {
+            if (Charge(LargeLogsPrice)) Notice("Collected " + Inventory.Instance.GiveWood(5) + " wood.");
+        }
         else if (Keyboard.current.digit3Key.wasPressedThisFrame)
             FurniturePlacement.Begin();
     }
@@ -675,12 +734,22 @@ public class CastleShop : MonoBehaviour
                 Notice("You can't carry more " + o.ammo + ".");
                 return;
             }
+            if (!Charge(AmmoPrice(o.weapon)))
+                return;
             PlayerShotgun.Instance.AddCartridges(o.weapon, o.box);
             Notice("Bought " + o.box + " " + o.ammo + ". " + PlayerShotgun.Instance.CartridgeCount(o.weapon) + " carried.");
             return;
         }
 
-        Notice(inv.TryAddWeapon(o.weapon, true) ? WeaponVisual.DisplayName(o.weapon) + " added to your bag." : "Make room in your bag.");
+        if (!Charge(GunPrice(o.weapon)))
+            return;
+        if (inv.TryAddWeapon(o.weapon, true))
+            Notice(WeaponVisual.DisplayName(o.weapon) + " added to your bag.");
+        else
+        {
+            Refund(GunPrice(o.weapon));
+            Notice("Make room in your bag.");
+        }
     }
 
     void BuyNightVision()
@@ -690,6 +759,8 @@ public class CastleShop : MonoBehaviour
             Notice("You already have night-vision goggles. Press N to wear them.");
             return;
         }
+        if (!Charge(NightVision.Price))
+            return;
         NightVision.Owned = true;
         Notice("Bought night-vision goggles. Press N to wear them after dark.");
     }
@@ -698,7 +769,8 @@ public class CastleShop : MonoBehaviour
     static string RackLine(GunOffer o)
     {
         Inventory inv = Inventory.Instance;
-        return o.key + "  " + (inv != null && inv.OwnsWeapon(o.weapon) ? o.box + " " + o.ammo : WeaponVisual.DisplayName(o.weapon)) + "   FREE";
+        bool owns = inv != null && inv.OwnsWeapon(o.weapon);
+        return o.key + "  " + (owns ? o.box + " " + o.ammo : WeaponVisual.DisplayName(o.weapon)) + "   " + Tag(owns ? AmmoPrice(o.weapon) : GunPrice(o.weapon));
     }
 
     void NextSkinWeapon()
@@ -718,7 +790,7 @@ public class CastleShop : MonoBehaviour
     void BuySkin(int skin)
     {
         Inventory inv = Inventory.Instance;
-        if (inv != null) inv.BuyOrEquipSkin(skinWeapon, skin, 0);
+        if (inv != null) inv.BuyOrEquipSkin(skinWeapon, skin, FreeMarket ? 0 : SkinPrice(skin));
     }
 
     string SkinLine(int skin)
@@ -726,7 +798,7 @@ public class CastleShop : MonoBehaviour
         Inventory inv = Inventory.Instance;
         string price = inv != null && inv.OwnsSkin(skinWeapon, skin)
             ? (inv.SelectedSkin(skinWeapon) == skin ? "EQUIPPED" : "OWNED - EQUIP FREE")
-            : "FREE";
+            : Tag(SkinPrice(skin));
         return (skin + 1) + "  " + GunSkins.Name(skin) + " skin · " + WeaponVisual.DisplayName(skinWeapon) + "   " + price;
     }
 
@@ -753,6 +825,8 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
+        if (!Charge(PickaxePrice))
+            return;
         inv.hasPickaxe = true;
         Notice("Bought a pickaxe.");
     }
@@ -768,6 +842,8 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
+        if (!Charge(LighterPrice))
+            return;
         inv.BuyLighter();
         Notice("Bought a lighter. Press F to lay wood and light it.");
     }
@@ -790,8 +866,11 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
+        if (!Charge(LighterRentPrice))
+            return;
         if (!inv.BeginLighterRental())
         {
+            Refund(LighterRentPrice);
             Notice("Return the rented lighter before taking another.");
             return;
         }
@@ -810,9 +889,12 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
+        if (!Charge(BaitPrice))
+            return;
         int bait = inv.GiveBait(3);
         if (bait <= 0)
         {
+            Refund(BaitPrice);
             Notice("Make room for the bait.");
             return;
         }
@@ -846,8 +928,10 @@ public class CastleShop : MonoBehaviour
             return;
         }
         bool owned = body.Owns(offer.piece);
+        if (!owned && !Charge(ClothesPrice[index % ClothesPrice.Length]))
+            return;
         body.Wear(offer.piece);
-        Notice(owned ? offer.name + " equipped." : "Bought and equipped " + offer.name.ToLowerInvariant() + " for free.");
+        Notice(owned ? offer.name + " equipped." : "Bought and equipped " + offer.name.ToLowerInvariant() + (FreeMarket ? " for free." : "."));
     }
 
     void BuyMeat(bool cooked)
@@ -863,9 +947,12 @@ public class CastleShop : MonoBehaviour
             return;
         }
 
+        if (!Charge(cooked ? CookedMeatPrice : RawMeatPrice))
+            return;
         int got = cooked ? inv.GiveCooked(1) : inv.GiveRawMeat(1);
         if (got < 1)
         {
+            Refund(cooked ? CookedMeatPrice : RawMeatPrice);
             Notice("Make room in the bag.");
             return;
         }
@@ -914,7 +1001,7 @@ public class CastleShop : MonoBehaviour
                 "8  " + GearLine(),
                 LighterBuyLine(),
                 LighterRentLine(),
-                NightVision.Owned ? "0  Night-vision goggles   owned, N to wear" : "0  Night-vision goggles   FREE",
+                NightVision.Owned ? "0  Night-vision goggles   owned, N to wear" : "0  Night-vision goggles   " + Tag(NightVision.Price),
                 "9  Browse gun skins"
             };
         }
@@ -927,7 +1014,7 @@ public class CastleShop : MonoBehaviour
             {
                 var item = TailorStock[i];
                 string action = wearer != null && wearer.Wears(item.piece) ? "Worn · take off" :
-                    wearer != null && wearer.Owns(item.piece) ? "Owned · equip" : "FREE";
+                    wearer != null && wearer.Owns(item.piece) ? "Owned · equip" : Tag(ClothesPrice[i % ClothesPrice.Length]);
                 lines[i] = ((i + 1) % 10) + "  " + item.name + "   " + action;
             }
             return lines;
@@ -937,8 +1024,8 @@ public class CastleShop : MonoBehaviour
         {
             return new[]
             {
-                "1  Three logs   FREE",
-                "2  Five logs   FREE",
+                "1  Three logs   " + Tag(SmallLogsPrice),
+                "2  Five logs   " + Tag(LargeLogsPrice),
                 "3  Buy and place a wooden table   FREE"
             };
         }
@@ -947,8 +1034,8 @@ public class CastleShop : MonoBehaviour
         {
             return new[]
             {
-                "1  Raw meat   FREE",
-                "2  Cooked meat   FREE",
+                "1  Raw meat   " + Tag(RawMeatPrice),
+                "2  Cooked meat   " + Tag(CookedMeatPrice),
                 MeatOfferLine(3, false),
                 MeatOfferLine(4, true),
                 "Larger animals and cleaner shots pay more"
@@ -975,8 +1062,8 @@ public class CastleShop : MonoBehaviour
         if (inv == null)
             return "Hunting supplies";
         if (!inv.hasPickaxe)
-            return "Pickaxe   FREE";
-        return "Bait x3   FREE";
+            return "Pickaxe   " + Tag(PickaxePrice);
+        return "Bait x3   " + Tag(BaitPrice);
     }
 
     static string LighterBuyLine()
@@ -984,7 +1071,7 @@ public class CastleShop : MonoBehaviour
         Inventory inv = Inventory.Instance;
         if (inv != null && inv.ownsLighter)
             return "You own a lighter";
-        return "5  Buy a lighter   FREE";
+        return "5  Buy a lighter   " + Tag(LighterPrice);
     }
 
     static string LighterRentLine()
@@ -993,9 +1080,9 @@ public class CastleShop : MonoBehaviour
         if (inv != null && inv.ownsLighter)
             return "Yours to keep";
         if (inv == null)
-            return "6  Rent a lighter   FREE, 3 min (owner attacks if overdue)";
+            return "6  Rent a lighter   " + Tag(LighterRentPrice) + ", 3 min (owner attacks if overdue)";
         if (!inv.LighterDueBack)
-            return "6  Rent a lighter   FREE, 3 min (owner attacks if overdue)";
+            return "6  Rent a lighter   " + Tag(LighterRentPrice) + ", 3 min (owner attacks if overdue)";
 
         int seconds = Mathf.CeilToInt(Mathf.Max(0f, inv.lighterSeconds));
         if (seconds <= 0)
