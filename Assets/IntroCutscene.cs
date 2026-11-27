@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// The opening film. Shot live in the game world with its own score:
-///   - over black, the opening lines fade in as the music rises;
+///   - a voiced exchange between father and daughter, followed by the prologue over black;
 ///   - an aerial reveal of the valley, the title letters drawn in on a timpani hit;
 ///   - a low glide through the grass toward the castle, then a crane over the town;
 ///   - a telephoto shot tracking a living deer with a focus pull;
@@ -70,13 +70,13 @@ public class IntroCutscene : MonoBehaviour
         fade.color = Color.black;
         HideGame();
         BuildLens();
+        yield return null; // Let player and terrain startup finish before placing the actors.
+        TakeCamera();
+        yield return Conversation();
         StartScore();
-
-        // Prologue over black while the world finishes building behind it.
         yield return Prologue("In the heart of a forgotten valley…", 3.2f);
         yield return Prologue("…the old ways of the hunt still live.", 3.2f);
 
-        TakeCamera();
         List<Shot> shots = PlanShots();
         for (int i = 0; i < shots.Count && !skipping; i++)
             yield return Play(shots[i], i == 0, i == shots.Count - 1);
@@ -286,7 +286,7 @@ public class IntroCutscene : MonoBehaviour
         cine = go.AddComponent<Camera>();
         cine.depth = 100f;
         cine.nearClipPlane = 0.1f;
-        cine.farClipPlane = 3000f;
+        GameCulling.ApplyToCamera(cine, minimap: false);
         UniversalAdditionalCameraData data = cine.GetUniversalAdditionalCameraData();
         data.renderPostProcessing = true;
         data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
@@ -310,9 +310,214 @@ public class IntroCutscene : MonoBehaviour
         Playing = false;
     }
 
-    IEnumerator Prologue(string line, float seconds)
+    IEnumerator Conversation()
     {
-        prologueText.text = line;
+        var stage = new GameObject("Hunter and daughter");
+        stage.transform.SetParent(transform, false);
+        Vector3 center = WorldGround.Snap(PlayerView.Position() + Vector3.forward * 6f);
+        var materials = new List<Material>();
+        Material Tint(Color color)
+        {
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = color };
+            materials.Add(mat);
+            return mat;
+        }
+        Material earth = Tint(new Color(0.17f, 0.10f, 0.08f));
+        Material linen = Tint(new Color(0.87f, 0.82f, 0.70f));
+        Material navy = Tint(new Color(0.10f, 0.14f, 0.20f));
+        Material copper = Tint(new Color(0.59f, 0.23f, 0.09f));
+        Material scarlet = Tint(new Color(0.64f, 0.13f, 0.09f));
+        void Detail(Transform parent, string name, Vector3 position, Vector3 scale, Material material, float tilt = 0f)
+        {
+            var part = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            part.name = name;
+            Destroy(part.GetComponent<Collider>());
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = position;
+            part.transform.localScale = scale;
+            part.transform.localRotation = Quaternion.Euler(0f, 0f, tilt);
+            part.GetComponent<Renderer>().sharedMaterial = material;
+        }
+        var palette = new Villager.Palette {
+            skin = new[] { Tint(new Color(0.78f, 0.56f, 0.42f)) },
+            hair = new[] { earth }, dark = earth, wood = earth, metal = earth,
+            trousers = new[] { earth }, straw = Tint(new Color(0.47f, 0.35f, 0.18f))
+        };
+        Villager Actor(bool daughter)
+        {
+            palette.cloth = new[] { daughter ? linen : navy };
+            palette.hair = new[] { daughter ? copper : earth };
+            float side = daughter ? -1f : 1f;
+            Vector3 feet = WorldGround.Snap(center + Vector3.right * side * 0.83f);
+            var actor = Villager.Create(stage.transform, feet, Quaternion.LookRotation(new Vector3(-side * 0.65f, 0f, -1f)),
+                Villager.Role.Wanderer, palette, new System.Random(daughter ? 3 : 9), daughter ? "Daughter" : "Father");
+            actor.enabled = false;
+            actor.transform.localScale = Vector3.one * (daughter ? 0.89f : 1.04f);
+            if (daughter)
+            {
+                Detail(actor.head, "Ponytail", new Vector3(0f, 0.11f, -0.17f), new Vector3(0.135f, 0.29f, 0.12f), copper);
+                Detail(actor.body, "Scarf", new Vector3(0f, 1.48f, 0f), new Vector3(0.28f, 0.095f, 0.24f), scarlet);
+                Detail(actor.body, "Scarf end", new Vector3(0.053f, 1.37f, 0.134f), new Vector3(0.065f, 0.215f, 0.035f), scarlet, 18f);
+                for (int stripe = 0; stripe < 5; stripe++)
+                    Detail(actor.body, "Shirt stripe", new Vector3(0f, 1.05f + stripe * 0.048f, 0f),
+                        new Vector3(0.427f, 0.019f, 0.308f), navy);
+            }
+            else
+            {
+                Detail(actor.body, "Shirt front", new Vector3(0f, 1.34f, 0.132f), new Vector3(0.15f, 0.26f, 0.05f), linen);
+                Detail(actor.body, "Tie", new Vector3(0f, 1.34f, 0.16f), new Vector3(0.042f, 0.195f, 0.02f), navy);
+                for (int lapel = -1; lapel <= 1; lapel += 2)
+                    Detail(actor.body, "Jacket lapel", new Vector3(lapel * 0.075f, 1.33f, 0.145f),
+                        new Vector3(0.052f, 0.26f, 0.039f), navy, -lapel * 22f);
+            }
+            return actor;
+        }
+        Transform Mouth(Villager actor)
+        {
+            GameObject mouth = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            mouth.name = "Mouth";
+            Destroy(mouth.GetComponent<Collider>());
+            mouth.transform.SetParent(actor.head, false);
+            mouth.transform.localPosition = new Vector3(0f, 0.093f, 0.127f);
+            mouth.transform.localScale = new Vector3(0.064f, 0.01f, 0.017f);
+            mouth.GetComponent<Renderer>().sharedMaterial = earth;
+            return mouth.transform;
+        }
+        Villager daughter = Actor(true), father = Actor(false);
+        Transform daughterMouth = Mouth(daughter), fatherMouth = Mouth(father);
+        var voice = stage.AddComponent<AudioSource>();
+        voice.playOnAwake = false;
+        float[] samples = new float[256];
+        string[] lines = {
+            "Have you tried throwing with your other arm instead?",
+            "If you could hit the Paintress directly, this would actually be useful.",
+            "You know, hobbies don't always have to be useful.",
+            "I'm enjoying the usefulness of today and readying my usefulness for tomorrow."
+        };
+        Vector3 eyes = (daughter.head.position + father.head.position) * 0.5f + Vector3.up * 0.14f;
+        var fill = new GameObject("Conversation fill").AddComponent<Light>();
+        fill.transform.SetParent(stage.transform, false);
+        fill.transform.position = eyes + new Vector3(-0.6f, 1.3f, -1.9f);
+        fill.type = LightType.Point;
+        fill.color = new Color(1f, 0.87f, 0.72f);
+        fill.intensity = 2f;
+        fill.range = 6f;
+        Vector3 wide = eyes + new Vector3(0f, 0.04f, -2.9f);
+        cine.transform.SetPositionAndRotation(wide, Quaternion.LookRotation(eyes - wide));
+        cine.fieldOfView = 39f;
+        dof.focusDistance.value = 2.9f;
+        RectTransform subtitle = prologueText.rectTransform;
+        Vector2 originalMin = subtitle.anchorMin, originalMax = subtitle.anchorMax;
+        subtitle.anchorMin = new Vector2(0.10f, 0.04f);
+        subtitle.anchorMax = new Vector2(0.90f, 0.23f);
+        prologueText.outlineWidth = 0.15f;
+        yield return OpeningThrow(stage.transform, father, daughter, earth, eyes);
+        for (int i = 0; i < lines.Length && !skipping; i++)
+        {
+            bool girl = i < 2;
+            Villager speaker = girl ? daughter : father;
+            Villager listener = girl ? father : daughter;
+            Transform mouth = girl ? daughterMouth : fatherMouth;
+            voice.clip = Resources.Load<AudioClip>("VillagerVoices/Opening" + i);
+            voice.panStereo = girl ? -0.15f : 0.15f;
+            if (voice.clip != null) voice.Play();
+            float duration = voice.clip != null ? voice.clip.length : 4.8f;
+            prologueText.text = $"<size=65%><b>{speaker.name}</b></size>\n{lines[i]}";
+            prologueText.alpha = 1f;
+            bool twoShot = i == 0 || i == 3;
+            Vector3 focus = twoShot ? eyes : Vector3.Lerp(eyes, speaker.head.position + Vector3.up * 0.12f, 0.78f);
+            Vector3 cameraPoint = twoShot ? wide : focus + new Vector3(girl ? 0.60f : -0.60f, 0.03f, -1.65f);
+            cine.transform.SetPositionAndRotation(cameraPoint, Quaternion.LookRotation(focus - cameraPoint));
+            dof.focusDistance.value = Vector3.Distance(focus, cameraPoint);
+            for (float t = 0f; t < duration && !skipping; t += Time.unscaledDeltaTime)
+            {
+                UpdateSkip();
+                float opening = 0f;
+                if (voice.isPlaying)
+                {
+                    voice.GetOutputData(samples, 0);
+                    float sum = 0f;
+                    foreach (float sample in samples) sum += sample * sample;
+                    opening = Mathf.Clamp01(7f * Mathf.Sqrt(sum / samples.Length));
+                }
+                mouth.localScale = new Vector3(0.064f - opening * 0.013f, 0.01f + opening * 0.043f, 0.017f);
+                float beat = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / duration));
+                speaker.armR.localRotation = Quaternion.Euler(-(girl ? 18f : 9f) * beat, 0f, 4f * beat);
+                float glance = girl ? -1f : 1f;
+                speaker.head.localRotation = Quaternion.Euler((girl ? -4f : 4f) + 2f * beat, glance * (20f + 9f * beat), -2f * beat);
+                listener.head.localRotation = Quaternion.Euler((girl ? 4f : -4f) + 3f * Mathf.Sin(2f * Mathf.PI * t / duration) * beat, -glance * 29f, 0f);
+                yield return null;
+            }
+            mouth.localScale = new Vector3(0.064f, 0.01f, 0.017f);
+            speaker.armR.localRotation = Quaternion.identity;
+        }
+        voice.Stop();
+        prologueText.alpha = 0f;
+        subtitle.anchorMin = originalMin;
+        subtitle.anchorMax = originalMax;
+        prologueText.outlineWidth = 0f;
+        yield return FadeTo(1f, skipping ? 0.15f : 0.5f);
+        stage.SetActive(false);
+        Destroy(stage);
+        foreach (Material mat in materials) Destroy(mat);
+    }
+
+    IEnumerator OpeningThrow(Transform stage, Villager father, Villager daughter, Material stone, Vector3 eyes)
+    {
+        Quaternion rest = father.transform.rotation;
+        Vector3 direction = new Vector3(1f, 0f, 0.35f).normalized;
+        Quaternion aim = Quaternion.LookRotation(direction);
+        father.transform.rotation = aim;
+        GameObject pebble = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        pebble.name = "Skipping stone";
+        Destroy(pebble.GetComponent<Collider>());
+        pebble.GetComponent<Renderer>().sharedMaterial = stone;
+        pebble.transform.SetParent(father.armR, false);
+        pebble.transform.localPosition = new Vector3(0f, -0.59f, 0.055f);
+        pebble.transform.localScale = new Vector3(0.12f, 0.083f, 0.10f);
+        Vector3 frame = eyes + Vector3.right * 1.05f - Vector3.up * 0.48f;
+        cine.transform.position = frame + new Vector3(0.2f, 0.7f, -5.2f);
+        cine.transform.LookAt(frame);
+        dof.focusDistance.value = Vector3.Distance(frame, cine.transform.position);
+        yield return FadeTo(0f, 0.55f);
+
+        Quaternion cock = Quaternion.Euler(68f, -18f, 58f);
+        Quaternion reach = Quaternion.Euler(-105f, -5f, 14f);
+        for (float t = 0f; t < 0.9f && !skipping; t += Time.unscaledDeltaTime)
+        {
+            UpdateSkip();
+            float wind = Mathf.SmoothStep(0f, 1f, t / 0.66f);
+            float drive = Mathf.Clamp01((t - 0.66f) / 0.24f);
+            father.armR.localRotation = Quaternion.Slerp(Quaternion.Slerp(Quaternion.identity, cock, wind), reach, drive * drive);
+            father.body.localRotation = Quaternion.Euler(0f, Mathf.Lerp(-22f * wind, 18f, drive), 0f);
+            yield return null;
+        }
+        father.armR.localRotation = reach;
+        pebble.transform.SetParent(stage, true);
+        Vector3 release = pebble.transform.position;
+        Vector3 land = WorldGround.Snap(father.transform.position + direction * 2.9f) + Vector3.up * 0.045f;
+        for (float t = 0f; t < 1.30f && !skipping; t += Time.unscaledDeltaTime)
+        {
+            UpdateSkip();
+            float flight = Mathf.Clamp01(t / 0.88f);
+            pebble.transform.position = Vector3.Lerp(release, land, flight) + Vector3.up * (2.7f * flight * (1f - flight));
+            pebble.transform.rotation = Quaternion.AngleAxis(320f * flight, Vector3.forward);
+            float settle = Mathf.SmoothStep(0f, 1f, t / 1.25f);
+            father.armR.localRotation = Quaternion.Slerp(reach, Quaternion.identity, settle);
+            father.body.localRotation = Quaternion.Euler(0f, 18f * (1f - settle), 0f);
+            father.transform.rotation = Quaternion.Slerp(aim, rest, Mathf.SmoothStep(0f, 1f, (t - 0.55f) / 0.75f));
+            Vector3 sight = pebble.transform.position - daughter.head.position;
+            daughter.head.rotation = Quaternion.RotateTowards(daughter.head.rotation, Quaternion.LookRotation(sight), 140f * Time.unscaledDeltaTime);
+            yield return null;
+        }
+        father.transform.rotation = rest;
+        father.body.localRotation = father.armR.localRotation = daughter.head.localRotation = Quaternion.identity;
+        pebble.transform.position = land;
+    }
+
+    IEnumerator Prologue(string line, float seconds, string speaker = null)
+    {
+        prologueText.text = speaker == null ? line : $"<size=65%><b>{speaker}</b></size>\n{line}";
         for (float t = 0f; t < seconds && !skipping; t += Time.unscaledDeltaTime)
         {
             prologueText.alpha = Mathf.Clamp01(t / 0.9f) * Mathf.Clamp01((seconds - t) / 0.7f);
@@ -588,6 +793,10 @@ public class IntroCutscene : MonoBehaviour
         subText.color = new Color(0.96f, 0.82f, 0.55f);
         prologueText = Label("Prologue", 38f, new Vector2(0.5f, 0.5f), FontStyles.Italic, TextAlignmentOptions.Center);
         prologueText.color = new Color(0.92f, 0.9f, 0.85f);
+        RectTransform prologueRect = prologueText.rectTransform;
+        prologueRect.anchorMin = new Vector2(0.12f, 0.25f);
+        prologueRect.anchorMax = new Vector2(0.88f, 0.75f);
+        prologueRect.offsetMin = prologueRect.offsetMax = Vector2.zero;
         finaleText = Label("Finale", 70f, new Vector2(0.5f, 0.5f), FontStyles.Bold, TextAlignmentOptions.Center);
 
         captionText = Label("Caption", 30f, new Vector2(0.08f, 0.2f), FontStyles.Italic, TextAlignmentOptions.Left);

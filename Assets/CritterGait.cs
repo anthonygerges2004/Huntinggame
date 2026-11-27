@@ -11,9 +11,14 @@ public class CritterGait : MonoBehaviour
     Transform[] legs;
     Quaternion[] rest;
     Transform[] knees;
+    Transform head;
+    Quaternion headRest;
+    Transform[] hopParts;
+    Vector3[] hopRest;
     Animal animal;
     Vector3 last;
     float phase;
+    float idlePhase;
     bool ready;
 
     void Start()
@@ -35,6 +40,19 @@ public class CritterGait : MonoBehaviour
 
         last = transform.position;
         phase = Random.Range(0f, Mathf.PI * 2f);
+        idlePhase = phase;
+        head = transform.Find("Head");
+        if (head != null)
+            headRest = head.localRotation;
+        if (hop)
+        {
+            hopParts = new[] { transform.Find(GroundCritterVisual.BodyName), head, transform.Find("Tail"),
+                legs[0], legs[1], legs[2], legs[3] };
+            hopRest = new Vector3[hopParts.Length];
+            for (int i = 0; i < hopParts.Length; i++)
+                if (hopParts[i] != null)
+                    hopRest[i] = hopParts[i].localPosition;
+        }
         ready = true;
     }
 
@@ -47,17 +65,34 @@ public class CritterGait : MonoBehaviour
         float moved = Vector3.Distance(new Vector3(now.x, 0f, now.z), new Vector3(last.x, 0f, last.z));
         last = now;
         float stride = Mathf.Clamp01(moved / Mathf.Max(0.0008f, Time.deltaTime) / 1.4f);
-        phase += moved * (hop ? 9f : 14f);
+        phase = Mathf.Repeat(phase + Mathf.Min(moved * (hop ? 15f : 11f),
+            Time.deltaTime * (hop ? 24f : 19f)), 2f * Mathf.PI);
+        idlePhase += Time.deltaTime * 1.42f;
 
         float lead = Mathf.Sin(phase);
-        float opposite = Mathf.Sin(phase + Mathf.PI);
-        Swing(0, hop ? opposite : lead, stride);
-        Swing(1, hop ? opposite : opposite, stride);
-        Swing(2, hop ? lead : opposite, stride);
-        Swing(3, hop ? lead : lead, stride);
+        float lift = -Mathf.Cos(phase);
+        Swing(0, hop ? -lead : lead, hop ? -lift : lift, stride);
+        Swing(1, -lead, -lift, stride);
+        Swing(2, hop ? lead : -lead, hop ? lift : -lift, stride);
+        Swing(3, lead, lift, stride);
+        if (hopParts != null)
+        {
+            float height = Mathf.Max(0f, lead) * .068f * stride;
+            for (int i = 0; i < hopParts.Length; i++)
+                if (hopParts[i] != null)
+                    hopParts[i].localPosition = hopRest[i] + Vector3.up * height;
+        }
+        if (head != null)
+        {
+            bool rooting = animal != null && (animal.quarry == QuarryKind.Pig || animal.quarry == QuarryKind.Boar);
+            float idle = Mathf.Sin(idlePhase);
+            float pitch = rooting ? 5f + 7f * idle : 1.8f * idle;
+            head.localRotation = headRest * Quaternion.Euler(Mathf.Lerp(pitch, 2.5f * lead, stride),
+                (1f - stride) * 3f * Mathf.Sin(idlePhase * .63f), 0f);
+        }
     }
 
-    void Swing(int index, float wave, float stride)
+    void Swing(int index, float wave, float lift, float stride)
     {
         Transform leg = legs[index];
         if (leg == null)
@@ -68,6 +103,6 @@ public class CritterGait : MonoBehaviour
             swing *= 1.35f;
         leg.localRotation = rest[index] * Quaternion.Euler(swing, 0f, 0f);
         if (knees[index] != null)
-            knees[index].localRotation = Quaternion.Euler(-Mathf.Abs(swing) * 0.85f, 0f, 0f);
+            knees[index].localRotation = Quaternion.Euler(Mathf.Max(0f, lift) * amplitude * .8f * stride, 0f, 0f);
     }
 }

@@ -10,10 +10,8 @@ public class TerrainStream : MonoBehaviour
     class Chunk
     {
         public Terrain terrain;
-        public TerrainCollider solid;
         public Vector3 origin;
         public Vector3 size;
-        public bool tuned;
     }
 
     readonly List<Chunk> chunks = new List<Chunk>();
@@ -35,22 +33,13 @@ public class TerrainStream : MonoBehaviour
             // Stream the real terrains instead of splitting them into rebuilt copies.
             // The copies resampled heights to at most 513 samples and paint to 64x64,
             // which made placed objects (castles, buildings, trees) float or sink and
-            // smeared the ground textures. Each original terrain is still shown/hidden
-            // and made solid by distance, so streaming keeps working.
+            // smeared the ground textures. Keep the original surface and its collider.
             Adopt(terrain);
         }
 
         Link();
-        for (int i = 0; i < chunks.Count; i++)
-            Apply(chunks[i]);
 
         Debug.Log("Terrain streaming on. " + chunks.Count + " chunks. Ground stays drawn.");
-    }
-
-    public void Tick()
-    {
-        for (int i = 0; i < chunks.Count; i++)
-            Apply(chunks[i]);
     }
 
     void Adopt(Terrain terrain)
@@ -58,18 +47,16 @@ public class TerrainStream : MonoBehaviour
         Chunk chunk = new Chunk
         {
             terrain = terrain,
-            solid = terrain.GetComponent<TerrainCollider>(),
             origin = terrain.transform.position,
             size = terrain.terrainData.size
         };
         terrain.allowAutoConnect = true;
         terrain.drawInstanced = false;
-        // This flag holes the ground at the edge of the view. Leave it off.
-        terrain.enableHeightmapLODFrustumCulling = false;
         terrain.drawHeightmap = true;
         terrain.drawTreesAndFoliage = true;
-        if (chunk.solid != null)
-            chunk.solid.enabled = true;
+        if (terrain.TryGetComponent(out TerrainCollider solid))
+            solid.enabled = true;
+        GameCulling.ApplyToTerrain(terrain);
         chunks.Add(chunk);
     }
 
@@ -118,26 +105,5 @@ public class TerrainStream : MonoBehaviour
     {
         float overlap = Mathf.Min(originA + sizeA, originB + sizeB) - Mathf.Max(originA, originB);
         return overlap > Mathf.Min(sizeA, sizeB) * 0.35f;
-    }
-
-    void Apply(Chunk chunk)
-    {
-        if (chunk.terrain == null)
-            return;
-
-        // Ground, trees, and colliders stay on. Quality is set once. Switching it
-        // by distance rebuilt the mesh and made the forest pop back in.
-        if (!chunk.terrain.drawHeightmap)
-            chunk.terrain.drawHeightmap = true;
-        if (!chunk.terrain.drawTreesAndFoliage)
-            chunk.terrain.drawTreesAndFoliage = true;
-        if (chunk.solid != null && !chunk.solid.enabled)
-            chunk.solid.enabled = true;
-
-        if (chunk.tuned)
-            return;
-
-        chunk.tuned = true;
-        GameCulling.ApplyToTerrain(chunk.terrain);
     }
 }

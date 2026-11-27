@@ -59,9 +59,15 @@ public static class GameCulling
     {
         ApplyToAllTerrains();
 
-        GameObject player = GameObject.Find("Player");
-        if (player != null)
-            ApplyToCamera(player.GetComponentInChildren<Camera>(), minimap: false);
+        // The same camera is unparented in third person and disabled during the intro.
+        CameraViewSwitcher switcher = CameraViewSwitcher.Instance;
+        Camera playerCamera = switcher != null ? switcher.PlayerCamera : null;
+        if (playerCamera == null)
+        {
+            GameObject player = GameObject.Find("Player");
+            playerCamera = player != null ? player.GetComponentInChildren<Camera>() : null;
+        }
+        ApplyToCamera(playerCamera != null ? playerCamera : Camera.main, minimap: false);
 
         GameObject minimap = GameObject.Find("MiniMapCamerra");
         if (minimap != null)

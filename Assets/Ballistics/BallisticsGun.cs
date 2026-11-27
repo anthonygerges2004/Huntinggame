@@ -229,10 +229,6 @@ namespace HuntingGame.Ballistics
                     heavy = animal.HeavyShot;
                     animal.Hit(direction, hit.point, hit.normal);
                     PushBody(animal, direction, speed);
-                    Vector3 barrel = hit.point - direction;
-                    if (PlayerShotgun.Instance != null && PlayerShotgun.Instance.TryMuzzle(out Vector3 muzzle))
-                        barrel = muzzle;
-                    ShotTracer.Play(barrel, hit.point);
                 }
             }
 

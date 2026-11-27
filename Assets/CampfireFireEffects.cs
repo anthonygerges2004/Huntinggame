@@ -157,7 +157,7 @@ public class CampfireFireEffects : MonoBehaviour
         return softSmokeTex;
     }
 
-    static Material ParticleMaterial(Color tint, bool additive, bool softSmoke = false)
+    internal static Material ParticleMaterial(Color tint, bool additive, bool softSmoke = false)
     {
         Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         if (shader == null)

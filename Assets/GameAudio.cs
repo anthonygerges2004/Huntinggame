@@ -25,7 +25,8 @@ public class GameAudio : MonoBehaviour
     AudioClip dirtImpact, waterImpact;
     AudioClip[] chirps;
 
-    AudioSource player2D;      // shots, reloads, footsteps: heard from the hunter's own position
+    AudioSource player2D;
+    AudioSource shotAudio;     // Footsteps and reloads can change pitch while a shot's echo is playing.
     AudioSource wind, crickets;
     AudioSource crackle;
     readonly List<AudioSource> pool = new List<AudioSource>();
@@ -78,6 +79,7 @@ public class GameAudio : MonoBehaviour
         howl = Clip("Howl", Howl(rng));
 
         player2D = MakeSource("HunterAudio", false);
+        shotAudio = MakeSource("ShotAudio", false);
         wind = MakeSource("WindAudio", false, windLoop, true);
         crickets = MakeSource("CricketAudio", false, cricketLoop, true);
         crackle = MakeSource("CampfireAudio", true, crackleLoop, true);
@@ -94,8 +96,8 @@ public class GameAudio : MonoBehaviour
         if (Instance == null || !Instance.ready)
             return;
         AudioClip clip = weapon == HuntWeapon.Sniper ? Instance.sniperShot : weapon == HuntWeapon.Shotgun ? Instance.shotgunShot : Instance.rifleShot;
-        Instance.player2D.pitch = Random.Range(0.96f, 1.04f) * (weapon == HuntWeapon.Pistol ? 1.3f : weapon == HuntWeapon.SMG ? 1.18f : 1f);
-        Instance.player2D.PlayOneShot(clip, 1f);
+        Instance.shotAudio.pitch = Random.Range(0.96f, 1.04f) * (weapon == HuntWeapon.Pistol ? 1.3f : weapon == HuntWeapon.SMG ? 1.18f : 1f);
+        Instance.shotAudio.PlayOneShot(clip, 1f);
     }
 
     /// <summary>

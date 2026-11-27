@@ -60,13 +60,14 @@ public class OpenWorld : MonoBehaviour
     {
         public GameObject root;
         public bool tree;
+        public ShadowCastingMode? appliedShadowMode;
     }
 
     readonly List<Den> dens = new List<Den>();
     readonly List<Prop> props = new List<Prop>();
+    readonly List<Renderer> propRenderers = new List<Renderer>();
     Transform wildRoot;
     Transform propRoot;
-    TerrainStream stream;
     Vector3 camp;
     float nextRefresh;
     bool worldReady;
@@ -129,9 +130,6 @@ public class OpenWorld : MonoBehaviour
 
     void Update()
     {
-        if (stream != null)
-            stream.Tick();
-
         if (!worldReady || Time.time < nextRefresh)
             return;
         if (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead)
@@ -162,16 +160,21 @@ public class OpenWorld : MonoBehaviour
         }
     }
 
-    static void ApplyPropLod(GameObject root, float distance)
+    void ApplyPropLod(Prop prop, float distance)
     {
-        bool near = distance < 90f;
-        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
-        ShadowCastingMode mode = near ? ShadowCastingMode.On : ShadowCastingMode.Off;
-        for (int i = 0; i < renderers.Length; i++)
+        ShadowCastingMode mode = distance < 90f ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        // Harvesting can add renderers to a tree between refreshes.
+        if (!prop.tree && prop.appliedShadowMode == mode)
+            return;
+
+        prop.root.GetComponentsInChildren(true, propRenderers);
+        for (int i = 0; i < propRenderers.Count; i++)
         {
-            if (renderers[i] != null && renderers[i].shadowCastingMode != mode)
-                renderers[i].shadowCastingMode = mode;
+            Renderer renderer = propRenderers[i];
+            if (renderer != null && renderer.shadowCastingMode != mode)
+                renderer.shadowCastingMode = mode;
         }
+        prop.appliedShadowMode = mode;
     }
 
     void JoinTerrains()
@@ -228,7 +231,7 @@ public class OpenWorld : MonoBehaviour
             world.Encapsulate(kept[i].origin + kept[i].size);
         }
 
-        stream = GetComponent<TerrainStream>();
+        TerrainStream stream = GetComponent<TerrainStream>();
         if (stream == null)
             stream = gameObject.AddComponent<TerrainStream>();
 
@@ -740,10 +743,13 @@ public class OpenWorld : MonoBehaviour
                 continue;
             float distance = FlatDistance(props[i].root.transform.position, player.position);
             float far = props[i].tree ? 165f : 120f;
-            if (!(distance < far && props[i].root.activeSelf))
+            if (distance >= far || !props[i].root.activeSelf)
+            {
                 PlaceProp(props[i], player.position);
+                distance = FlatDistance(props[i].root.transform.position, player.position);
+            }
             if (props[i].root.activeSelf)
-                ApplyPropLod(props[i].root, FlatDistance(props[i].root.transform.position, player.position));
+                ApplyPropLod(props[i], distance);
         }
     }
 

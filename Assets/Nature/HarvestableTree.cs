@@ -102,19 +102,16 @@ public class HarvestableTree : MonoBehaviour
             Destroy(gameObject);
             return;
         }
-        if (hits == 1)
-        {
-            cutHeight = Mathf.Clamp(point.y - transform.position.y, 0.25f, 2f);
-            cutDirection = Vector3.ProjectOnPlane(-normal, Vector3.up).normalized;
-            if (cutDirection.sqrMagnitude < 0.01f)
-                cutDirection = Vector3.ProjectOnPlane(transform.position - PlayerView.AimOrigin(), Vector3.up).normalized;
-        }
         if (hits < Mathf.Max(1, hitsToFall))
         {
             Inventory.Instance.ShowNotice("Chop " + hits + " / " + hitsToFall);
             return;
         }
         chopped = true;
+        cutHeight = Mathf.Clamp(transform.TransformPoint(site.localPoint).y - transform.position.y, 0.25f, 2f);
+        cutDirection = Vector3.ProjectOnPlane(-site.mark.forward, Vector3.up).normalized;
+        if (cutDirection.sqrMagnitude < 0.01f)
+            cutDirection = Vector3.ProjectOnPlane(transform.position - PlayerView.AimOrigin(), Vector3.up).normalized;
         Inventory.Instance.ShowNotice("Timber!");
         StartCoroutine(FallOver());
     }
@@ -135,7 +132,7 @@ public class HarvestableTree : MonoBehaviour
         float depth = Mathf.Min(0.10f, 0.018f + site.hits * 0.018f);
         site.mesh.vertices = new[] { new Vector3(-width, -height, 0), new Vector3(width, -height, 0),
             new Vector3(width, height, 0), new Vector3(-width, height, 0), new Vector3(0, 0, -depth) };
-        site.mesh.triangles = new[] { 0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0 };
+        site.mesh.triangles = new[] { 0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4 };
         site.mesh.RecalculateNormals();
         site.mesh.RecalculateBounds();
         DentReadableMeshes(point, normal);
@@ -217,7 +214,7 @@ public class HarvestableTree : MonoBehaviour
         stump.GetComponent<Collider>().enabled = false;
         Vector3 direction = cutDirection.sqrMagnitude > 0.01f ? cutDirection : Vector3.forward;
         Vector3 pivot = basePoint + Vector3.up * cutHeight;
-        float rise = 0;
+        float rise = float.NegativeInfinity;
         for (int i = 1; i <= 16; i++)
         {
             float distance = length * i / 16f;
@@ -225,7 +222,8 @@ public class HarvestableTree : MonoBehaviour
                 rise = Mathf.Max(rise, (ground.y + radius - pivot.y) / distance);
         }
         Vector3 axis = Vector3.Cross(Vector3.up, direction).normalized;
-        float angle = Mathf.Clamp(90f - Mathf.Atan(rise) * Mathf.Rad2Deg, 5f, 90f);
+        float angle = float.IsNegativeInfinity(rise) ? 90f :
+            Mathf.Clamp(90f - Mathf.Atan(rise) * Mathf.Rad2Deg, 5f, 135f);
         Quaternion start = transform.rotation;
         Vector3 offset = transform.position - pivot;
         for (float t = 0; t < 1f;)

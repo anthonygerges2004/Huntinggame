@@ -224,7 +224,7 @@ public class AxeSwing : MonoBehaviour
         Quaternion extracted = restRot * Quaternion.Euler(16f, 6f, 7f);
         Vector3 readyPose = Vector3.zero;
         Vector3 raisedPose = new Vector3(1f, 0f, 0f);
-        Vector3 hitPose = new Vector3(1f, 1f, 0f);
+        Vector3 hitPose = new Vector3(1f, 0.88f, 0f);
         yield return ChopBlend(restRot, Vector3.zero, cock, raised, PlayerBodyAnimation.ChopWindup, false, readyPose, raisedPose);
         if (sessionSwing && (!repeatChop || swingTarget == null || !swingTarget.CanBeChopped))
         {
@@ -255,7 +255,19 @@ public class AxeSwing : MonoBehaviour
             }
             else StrikeWhatYouLookAt();
         }
-        yield return new WaitForSeconds(treeContact ? PlayerBodyAnimation.ChopContact : 0.025f);
+        if (treeContact)
+            yield return new WaitForSeconds(PlayerBodyAnimation.ChopContact);
+        else
+        {
+            // A missed stroke carries past the target before the arm takes its weight.
+            Quaternion follow = bite * Quaternion.Euler(14f, -7f, 5f);
+            Vector3 followOffset = contact + new Vector3(-0.06f, -0.055f, 0.015f);
+            yield return ChopBlend(stoppedRotation, stoppedPosition, follow, followOffset,
+                0.11f, false, stoppedPose, new Vector3(1f, 1f, 0f));
+            stoppedRotation = follow;
+            stoppedPosition = followOffset;
+            stoppedPose = chopPose;
+        }
         Vector3 pulledPose = new Vector3(1f, stoppedPose.y, 0.35f);
         Vector3 restPose = new Vector3(1f, stoppedPose.y, 1f);
         yield return ChopBlend(stoppedRotation, stoppedPosition, extracted, pulled, PlayerBodyAnimation.ChopPull, false, stoppedPose, pulledPose);
@@ -281,14 +293,14 @@ public class AxeSwing : MonoBehaviour
         float elapsed = 0f;
         while (elapsed < duration)
         {
-            if (sessionSwing && !repeatChop && poseTo.z == 0f) yield break;
+            if (sessionSwing && !repeatChop && (striking || poseTo == new Vector3(1f, 0f, 0f))) yield break;
             if (striking && treeContact) yield break;
             elapsed = Mathf.Min(duration, elapsed + Time.deltaTime);
             float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, duration));
             float k = striking ? t * t : Mathf.SmoothStep(0f, 1f, t);
             transform.localRotation = Quaternion.Slerp(from, to, k);
             transform.localPosition = restPos + Vector3.Lerp(fromOffset, toOffset, k);
-            if (striking) transform.localPosition += new Vector3(0.025f, 0.045f, -0.02f) * Mathf.Sin(t * Mathf.PI);
+            if (striking) transform.localPosition += new Vector3(0.085f, 0.065f, 0.045f) * Mathf.Sin(k * Mathf.PI);
             chopPose = Vector3.Lerp(poseFrom, poseTo, k);
             PlayerBodyAnimation.SetChopPose(chopPose);
             // One yield per frame. Collision runs after the visible hand's LateUpdate.

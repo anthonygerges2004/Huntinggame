@@ -29,9 +29,9 @@ public partial class Inventory
         }
     }
 
-    /// <summary>Movement speed scale from hauling carcasses: down to half speed at the carry limit.</summary>
+    /// <summary>Hauling gradually reduces walking pace to 75% at the carry limit.</summary>
     public static float CarrySpeedMultiplier =>
-        Instance == null ? 1f : 1f - 0.5f * Mathf.Clamp01(Instance.CarryKg / MaxCarryKg);
+        Instance == null ? 1f : Mathf.Lerp(1f, 0.75f, Instance.CarryKg / MaxCarryKg);
 
     public static bool TooHeavyToSprint => Instance != null && Instance.CarryKg > HeavyLoadKg;
 
@@ -164,7 +164,7 @@ public partial class Inventory
         CarcassBackCarry.Attach(this, carcass, Mathf.Max(0, CarcassCount - 1));
         ApplySelectedWeapon(false);
         RemoveObject(carcass.gameObject);
-        string load = CarryKg > HeavyLoadKg ? " Heavy load: no sprinting." : "";
+        string load = CarryKg > HeavyLoadKg ? " Heavy load: walking pace." : " Hold Shift to jog.";
         ShowNotice("Carrying the " + g.Title.ToLowerInvariant() + " on your back (" + Mathf.RoundToInt(g.weightKg)
                    + " kg). E puts it down. The tanner in the castle market will skin it." + load);
     }

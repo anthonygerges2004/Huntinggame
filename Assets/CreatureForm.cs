@@ -49,13 +49,18 @@ public static class CreatureForm
 
     public static GameObject Add(Transform parent, Shape shape, Material mat, string name, Vector3 pos, Quaternion rotation, Vector3 scale)
     {
+        return Add(parent, MeshFor(shape), mat, name, pos, rotation, scale);
+    }
+
+    public static GameObject Add(Transform parent, Mesh mesh, Material mat, string name, Vector3 pos, Quaternion rotation, Vector3 scale)
+    {
         GameObject part = new GameObject(name);
         part.transform.SetParent(parent, false);
         part.transform.localPosition = pos;
         part.transform.localRotation = rotation;
         part.transform.localScale = scale;
         MeshFilter filter = part.AddComponent<MeshFilter>();
-        filter.sharedMesh = MeshFor(shape);
+        filter.sharedMesh = mesh;
         MeshRenderer renderer = part.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = mat;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
@@ -135,11 +140,11 @@ public static class CreatureForm
                 int a = y * row + x;
                 int b = a + row;
                 tris.Add(a);
-                tris.Add(b);
-                tris.Add(a + 1);
                 tris.Add(a + 1);
                 tris.Add(b);
+                tris.Add(a + 1);
                 tris.Add(b + 1);
+                tris.Add(b);
             }
         }
 

@@ -71,7 +71,8 @@ public class PeltEconomyTests
         Assert.IsTrue(carcass == null);
 
         inventory.SkinAllCarcasses(out _);
-        carry.SendMessage("LateUpdate");
+        // This fixture keeps the inventory inactive; Unity skips SendMessage on inactive objects.
+        InvokeCarry(carry, "LateUpdate");
         Assert.IsFalse(inventory.ContainsCarcass(goods));
         Assert.IsTrue(carry == null);
     }
@@ -88,7 +89,7 @@ public class PeltEconomyTests
         Assert.IsTrue(CarcassBackCarry.TryPutDown(inventory));
         Assert.IsFalse(CarcassBackCarry.TryPutDown(inventory), "Repeated presses must not restart the lowering animation.");
         Assert.IsTrue(inventory.ContainsCarcass(goods), "Keep inventory intact until the lowering finishes.");
-        carry.SendMessage("Release");
+        InvokeCarry(carry, "Release");
         Assert.IsFalse(inventory.ContainsCarcass(goods));
         Assert.AreSame(goods, carry.GetComponent<AnimalCarcass>().goods);
         inventory.TakeCarcass(carry.GetComponent<AnimalCarcass>());
@@ -105,7 +106,7 @@ public class PeltEconomyTests
         HuntGoods goods = carcass.goods;
         inventory.TakeCarcass(carcass);
         CarcassBackCarry carry = root.GetComponentInChildren<CarcassBackCarry>(true);
-        carry.SendMessage("Release");
+        InvokeCarry(carry, "Release");
         AnimalCarcass dropped = carry.GetComponent<AnimalCarcass>();
         Assert.AreSame(goods, dropped.goods);
         Assert.AreEqual(0, inventory.CarcassCount);
@@ -268,7 +269,25 @@ public class PeltEconomyTests
     {
         Assert.AreEqual(1f, Inventory.CarrySpeedMultiplier, 0.001f);
         inventory.TakeCarcass(CarcassOf(Deer(kg: 140f)));
-        Assert.Less(Inventory.CarrySpeedMultiplier, 1f);
+        Assert.AreEqual(0.9f, Inventory.CarrySpeedMultiplier, 0.001f);
         Assert.IsTrue(Inventory.TooHeavyToSprint);
+    }
+
+    [Test]
+    public void JogAllowedAtLoadThreshold_AndTannerRestoresUnloadedPace()
+    {
+        inventory.TakeCarcass(CarcassOf(Deer(kg: Inventory.HeavyLoadKg)));
+        Assert.IsTrue(CarcassBackCarry.IsCarrying);
+        Assert.IsFalse(Inventory.TooHeavyToSprint);
+        Assert.Less(Inventory.CarrySpeedMultiplier, 1f);
+        inventory.SkinAllCarcasses(out _);
+        Assert.IsFalse(CarcassBackCarry.IsCarrying);
+        Assert.AreEqual(1f, Inventory.CarrySpeedMultiplier);
+    }
+
+    static void InvokeCarry(CarcassBackCarry carry, string method)
+    {
+        typeof(CarcassBackCarry).GetMethod(method, System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic).Invoke(carry, null);
     }
 }

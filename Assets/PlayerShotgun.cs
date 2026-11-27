@@ -134,8 +134,7 @@ public class PlayerShotgun : MonoBehaviour
     float axeFrom;
     float axeTo;
     float axeDur = 0.4f;
-    Light flashLight;
-    float flashLeft;
+    MuzzleEffect muzzleEffect;
 
     // Held close and large, like a real first-person view down the gun.
     static readonly Vector3 ViewReadyPos = new Vector3(0.225f, -0.205f, 0.64f);
@@ -254,7 +253,6 @@ public class PlayerShotgun : MonoBehaviour
 
     void TickAction(float dt)
     {
-        TickFlash(dt);
         HuntWeapon weapon = active != null ? active.id : HuntWeapon.None;
         float raiseTime = weapon == HuntWeapon.Sniper ? 0.42f :
             weapon == HuntWeapon.Shotgun || weapon == HuntWeapon.Rifle ? 0.32f : 0.24f;
@@ -377,24 +375,6 @@ public class PlayerShotgun : MonoBehaviour
             degrees = aimHeld ? 0.7f : 1.45f;
         ViewKick = recoil * degrees * kickScale;
         ViewRoll = recoil * rollSign * 1.2f * kickScale;
-    }
-
-    void TickFlash(float dt)
-    {
-        if (flashLight == null)
-            return;
-
-        flashLeft -= dt;
-        if (flashLeft <= 0f)
-        {
-            Destroy(flashLight.gameObject);
-            flashLight = null;
-            return;
-        }
-
-        float life = Mathf.Clamp01(flashLeft / 0.045f);
-        flashLight.intensity = 32f * life;
-        flashLight.range = 4f + 10f * life;
     }
 
     void FinishReload()
@@ -1186,18 +1166,14 @@ public class PlayerShotgun : MonoBehaviour
         if (gun == null)
             return;
 
-        if (flashLight != null)
-            Destroy(flashLight.gameObject);
-
-        GameObject flash = new GameObject("ShotgunFlash");
-        flash.transform.SetParent(gun, false);
-        flash.transform.localPosition = active != null ? active.muzzle : ShotgunVisual.MuzzleLocal;
-        flashLight = flash.AddComponent<Light>();
-        flashLight.type = LightType.Point;
-        flashLight.color = new Color(1f, 0.78f, 0.42f);
-        flashLight.range = 14f;
-        flashLight.intensity = 32f;
-        flashLeft = 0.07f;
+        if (muzzleEffect == null)
+        {
+            var effect = new GameObject("Shot flash and smoke");
+            effect.transform.SetParent(transform, false);
+            muzzleEffect = effect.AddComponent<MuzzleEffect>();
+        }
+        Vector3 muzzle = gun.TransformPoint(active != null ? active.muzzle : ShotgunVisual.MuzzleLocal);
+        muzzleEffect.Play(muzzle, gun.forward);
     }
 
     void SetVisible(bool on)

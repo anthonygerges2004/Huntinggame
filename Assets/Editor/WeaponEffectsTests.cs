@@ -7,6 +7,34 @@ using System.Reflection;
 public class WeaponEffectsTests
 {
     [Test]
+    public void RepeatedShotsReuseOneEffectAndLeaveSmokeAtTheOriginalPosition()
+    {
+        var owner = new GameObject("Shot presentation test");
+        try
+        {
+            var effect = owner.AddComponent<MuzzleEffect>();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            if (typeof(MuzzleEffect).GetField("pulse", flags).GetValue(effect) == null)
+                typeof(MuzzleEffect).GetMethod("Awake", flags).Invoke(effect, null);
+            var particles = owner.GetComponent<ParticleSystem>();
+            var light = owner.GetComponent<Light>();
+            Vector3 first = new Vector3(6f, 2f, 1f);
+            effect.Play(first, Vector3.forward);
+            effect.Play(first + Vector3.right * 4f, Vector3.forward);
+            Assert.IsTrue(light.enabled);
+            Assert.AreEqual(LightShadows.None, light.shadows);
+            Assert.AreEqual(1, owner.GetComponentsInChildren<Light>().Length);
+            Assert.AreEqual(ParticleSystemSimulationSpace.World, particles.main.simulationSpace);
+            var emitted = new ParticleSystem.Particle[particles.main.maxParticles];
+            int count = particles.GetParticles(emitted);
+            Assert.AreEqual(10, count);
+            Assert.AreEqual(first, emitted[0].position);
+            Assert.AreEqual(first + Vector3.right * 4f, emitted[count - 1].position);
+        }
+        finally { Object.DestroyImmediate(owner); }
+    }
+
+    [Test]
     public void RightMouseRaisesAndLowersTheViewModelDuringShotRecovery()
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;

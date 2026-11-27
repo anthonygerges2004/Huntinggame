@@ -49,7 +49,91 @@ public partial class Villager : MonoBehaviour
     static readonly List<Villager> speakers = new List<Villager>();
 
     void OnEnable() => speakers.Add(this);
-    void OnDisable() => speakers.Remove(this);
+    void OnDisable()
+    {
+        speakers.Remove(this);
+        if (speaking == this) EndExchange();
+    }
+
+    Villager answering;
+    AudioSource turnVoice;
+    string speakerLabel;
+    Vector3 conversationFocus;
+
+    void EndExchange()
+    {
+        if (turnVoice != null) turnVoice.Stop();
+        if (answering != null) answering.speakingUntil = 0f;
+        answering = null;
+        speakingUntil = 0f;
+        speaking = null;
+        StopAllCoroutines();
+    }
+
+    System.Collections.IEnumerator Exchange(string greeting, string greetingClip)
+    {
+        speaking = this;
+        Transform hunter = PlayerView.Body();
+        if (hunter == null) { speaking = null; yield break; }
+        yield return Say(transform, role.ToString(), greetingClip, greeting);
+        string reply = role == Role.Guard || role == Role.Patrol ? "I will keep an eye on the gate." :
+            role == Role.Fisher ? "I will watch for the float." : role == Role.Traveler ? "That is a long walk. Rest a while." :
+            role == Role.Shopkeeper ? "Thanks. Let me see what you have." : "I was just heading to the market.";
+        string key = role == Role.Patrol ? "Guard" : role.ToString();
+        yield return Say(hunter, "Hunter", "Hunter" + key, reply);
+        float nearest = 4f;
+        foreach (Villager npc in speakers)
+        {
+            if (npc == this || npc.Down || npc.Sleeping) continue;
+            float distance = Vector3.Distance(npc.transform.position, transform.position);
+            if (distance >= nearest || Physics.Linecast(transform.position + Vector3.up * 1.9f,
+                npc.transform.position + Vector3.up * 1.9f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            answering = npc;
+            nearest = distance;
+        }
+        if (answering != null)
+        {
+            yield return Say(answering.transform, answering.role.ToString(), "NeighborCall", "Are you two coming to the square later?");
+            if (answering != null && answering.isActiveAndEnabled && !answering.Down && !answering.Sleeping)
+                yield return Say(transform, role.ToString(), "SquareReply", "We might. Save us a seat.");
+        }
+        else yield return Say(transform, role.ToString(), "Farewell", "Safe travels, hunter.");
+        if (answering != null) answering.speakingUntil = 0f;
+        answering = null;
+        speaking = null;
+        speakingUntil = 0f;
+    }
+
+    System.Collections.IEnumerator Say(Transform actor, string label, string clip, string words)
+    {
+        if (actor == null) yield break;
+        Villager npc = actor.GetComponent<Villager>();
+        if (npc != null && npc.voice == null) npc.voice = actor.gameObject.AddComponent<AudioSource>();
+        if (npc == null && hunterVoice == null) hunterVoice = actor.gameObject.AddComponent<AudioSource>();
+        turnVoice = npc != null ? npc.voice : hunterVoice;
+        turnVoice.spatialBlend = npc != null ? 1f : 0f;
+        turnVoice.minDistance = 3f;
+        turnVoice.clip = Resources.Load<AudioClip>("VillagerVoices/" + clip);
+        speakingUntil = Time.time + (turnVoice.clip != null ? turnVoice.clip.length : 3f) + 0.18f;
+        speakerLabel = label;
+        subtitle = words;
+        conversationFocus = answering != null ? answering.transform.position : PlayerView.Position();
+        if (answering != null)
+        {
+            answering.speakingUntil = speakingUntil;
+            answering.conversationFocus = transform.position;
+        }
+        if (turnVoice.clip != null) turnVoice.Play();
+        Inventory.Instance?.ShowNotice(label + ": " + words);
+        while (Time.time < speakingUntil)
+        {
+            if (Down || Sleeping || Vector3.Distance(PlayerView.Position(), transform.position) > 5f ||
+                (answering != null && (answering.Down || answering.Sleeping || !answering.isActiveAndEnabled)))
+            { EndExchange(); yield break; }
+            yield return null;
+        }
+    }
+    static AudioSource hunterVoice;
 
     static int focusFrame = -1;
     static Villager focus, speaking;
@@ -89,6 +173,7 @@ public partial class Villager : MonoBehaviour
     public void Hurt()
     {
         if (Down) return;
+        if (speaking != null && (speaking == this || speaking.answering == this)) speaking.EndExchange();
         if (voice != null) voice.Stop();
         speakingUntil = 0f;
         health--;
@@ -169,7 +254,7 @@ public partial class Villager : MonoBehaviour
         nightRoute.Clear();
         nightStep = 0;
         Sleeping = false;
-        if (withinReach && !Inventory.IsOpen && !IntroCutscene.Playing && !FurniturePlacement.Active && TalkTarget() == this)
+        if (speaking == null && !GamePause.Active && withinReach && !Inventory.IsOpen && !IntroCutscene.Playing && !FurniturePlacement.Active && TalkTarget() == this)
         {
             if (Time.time >= speakingUntil) GameHUD.Instance?.ShowWorldTag(transform.position + Vector3.up * 2f, role.ToString(), "Enter  Talk");
             var keys = UnityEngine.InputSystem.Keyboard.current;
@@ -180,31 +265,16 @@ public partial class Villager : MonoBehaviour
                     role == Role.Shopkeeper ? "Take a look. Everything is free today." : role == Role.Fisher ? "Watch the float. Wait for it to go under." :
                     role == Role.Traveler ? "I've been walking since first light." : "Good to see you. Have you been to the market?";
                 string clipName = role == Role.Guard || role == Role.Patrol ? (night ? "GuardNight" : "GuardDay") : role.ToString();
-                if (voice == null)
-                {
-                    voice = gameObject.AddComponent<AudioSource>();
-                    voice.spatialBlend = 1f;
-                    voice.minDistance = 3f;
-                }
-                if (speaking != null && speaking != this)
-                {
-                    if (speaking.voice != null) speaking.voice.Stop();
-                    speaking.speakingUntil = 0f;
-                }
-                speaking = this;
-                subtitle = words;
-                voice.clip = Resources.Load<AudioClip>("VillagerVoices/" + clipName);
-                speakingUntil = Time.time + (voice.clip != null ? voice.clip.length : 3f);
-                if (voice.clip != null) voice.Play();
-                Inventory.Instance?.ShowNotice(role + ": " + words);
+                StartCoroutine(Exchange(words, clipName));
             }
         }
         if (Time.time < speakingUntil)
         {
-            Vector3 face = Vector3.ProjectOnPlane(PlayerView.Position() - transform.position, Vector3.up);
+            Vector3 face = Vector3.ProjectOnPlane(conversationFocus - transform.position, Vector3.up);
             if (face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(face), 220f * dt);
             Animate(false, dt);
-            GameHUD.Instance?.ShowWorldTag(transform.position + Vector3.up * 2f, role.ToString(), subtitle);
+            if (speaking == this && turnVoice != null)
+                GameHUD.Instance?.ShowWorldTag(turnVoice.transform.position + Vector3.up * 2f, speakerLabel, subtitle);
             return;
         }
         if (Time.time < hurtUntil) { Animate(false, dt); return; }
