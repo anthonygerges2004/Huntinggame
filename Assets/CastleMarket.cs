@@ -226,7 +226,7 @@ public class CastleMarket : MonoBehaviour
         GameObject stall = new GameObject(kind.ToString());
         stall.transform.SetParent(root, false);
         stall.transform.localPosition = new Vector3(x, y, z);
-        stall.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        stall.transform.localRotation = Quaternion.identity; // shopfronts face the courtyard, not the castle wall
         Vector3 parentScale = root.lossyScale;
         stall.transform.localScale = new Vector3(1f / Mathf.Max(0.001f, Mathf.Abs(parentScale.x)),
             1f / Mathf.Max(0.001f, Mathf.Abs(parentScale.y)), 1f / Mathf.Max(0.001f, Mathf.Abs(parentScale.z)));
@@ -465,17 +465,27 @@ public class CastleShop : MonoBehaviour
 
     void UpdateDoor()
     {
-        if (entered)
+        if (!hasRoom || PlayerView.Body() == null)
         {
-            Vector3 p = transform.InverseTransformPoint(PlayerView.Position());
-            if (p.z < 4.85f && p.z > -1.6f && Mathf.Abs(p.x) < 2.5f && Mathf.Abs(p.y) < 2.5f) return;
             entered = false;
-            shopDoor.SetActive(true);
+            return;
         }
-        if (!AtDoor() || Keyboard.current == null || !Keyboard.current.fKey.wasPressedThisFrame) return;
-        shopDoor.SetActive(false);
-        entered = true;
-        CastleMarket.Relocate(transform.TransformPoint(new Vector3(0f, 0.08f, 2.85f)), -transform.forward);
+        Vector3 p = transform.InverseTransformPoint(PlayerView.Position());
+        entered = p.z < 4.6f && p.z > -1.6f && Mathf.Abs(p.x) < 2.4f && Mathf.Abs(p.y) < 2.5f;
+    }
+
+    /// <summary>True when the player is inside or right at the front of any castle shop.</summary>
+    public static bool PlayerAtAnyShop()
+    {
+        if (PlayerView.Body() == null) return false;
+        Vector3 at = PlayerView.Position();
+        foreach (CastleShop s in Shops)
+        {
+            if (s == null || !s.hasRoom) continue;
+            Vector3 p = s.transform.InverseTransformPoint(at);
+            if (p.z < 8f && p.z > -2f && Mathf.Abs(p.x) < 3.5f && Mathf.Abs(p.y) < 3f) return true;
+        }
+        return false;
     }
 
     void PushHud()
@@ -504,7 +514,7 @@ public class CastleShop : MonoBehaviour
 
     void OnGUI()
     {
-        if (AtDoor()) ScreenText.Centered("F  Enter " + Title(), Screen.height * 0.62f, 22);
+
         // With the HUD up, PushHud draws all of this in the game's style.
         if (GameHUD.Instance != null)
             return;
@@ -1138,7 +1148,8 @@ public class CastleShop : MonoBehaviour
         foreach (int side in new[] { -1, 1 })
         {
             Box(transform, "Side wall", stone, new Vector3(side * 2.34f, 1.45f, 1.30f), new Vector3(0.14f, 2.9f, 5.68f), true);
-            Box(transform, "Door jamb", wood, new Vector3(side * 1.63f, 1.45f, 4.06f), new Vector3(1.55f, 2.9f, 0.16f), true);
+            // An open shopfront: slim pillars at the corners, so the lit interior shows from outside.
+            Box(transform, "Door jamb", wood, new Vector3(side * 2.22f, 1.45f, 4.06f), new Vector3(0.36f, 2.9f, 0.3f), true);
         }
         Box(transform, "Roof", roofMat, new Vector3(0f, 2.96f, 1.30f), new Vector3(4.95f, 0.16f, 5.82f), true);
         Box(transform, "Shop sign board", wood, new Vector3(0f, 2.58f, 4.11f), new Vector3(2.6f, 0.65f, 0.1f), false);
@@ -1148,6 +1159,7 @@ public class CastleShop : MonoBehaviour
                           Quaternion.Euler(0f, face == 0 ? 180f : 0f, 0f), new Vector2(2.4f, 0.5f), new Color(1f, 0.87f, 0.58f));
         Box(transform, "Shop door", wood, new Vector3(0f, 1.13f, 4.06f), new Vector3(1.72f, 2.26f, 0.15f), true);
         shopDoor = transform.Find("Shop door").gameObject;
+        shopDoor.SetActive(false); // no door: walk straight in
         Box(transform, "Counter front", wood, new Vector3(0f, 0.43f, 0.25f), new Vector3(1.7f, 0.8f, 0.1f), true);
         Box(transform, "Counter leg left", wood, new Vector3(-0.7f, 0.4f, 0f), new Vector3(0.12f, 0.8f, 0.5f), true);
         Box(transform, "Counter leg right", wood, new Vector3(0.7f, 0.4f, 0f), new Vector3(0.12f, 0.8f, 0.5f), true);
@@ -1179,6 +1191,8 @@ public class CastleShop : MonoBehaviour
 
         if (ShopKind == Kind.Tanner)
             BuildHides(wood);
+        // Proper shopfront dressing: textures, awning, lanterns, shelves, goods on display.
+        ShopDecor.Dress(transform, ShopKind, RoofColor(), CounterColor());
 
         if (ShopKind == Kind.Guns)
             Box(transform, "Rifle", Mat(new Color(0.18f, 0.18f, 0.2f), 0.6f), new Vector3(0.1f, 0.98f, 0.05f), new Vector3(0.9f, 0.05f, 0.08f), false);

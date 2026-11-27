@@ -142,6 +142,32 @@ public class GameAudio : MonoBehaviour
         Instance.player2D.PlayOneShot(GunReloadVisual.LoadsSingleRounds(weapon) ? Instance.shellIn : Instance.boltCycle, 0.6f);
     }
 
+    static AudioClip purchaseClip;
+
+    /// <summary>A bright two-note coin chime for a purchase at a shop.</summary>
+    public static void Purchase()
+    {
+        if (Instance == null || !Instance.ready) return;
+        if (purchaseClip == null)
+        {
+            int n = (int)(Rate * 0.9f);
+            float[] d = new float[n];
+            float[] notes = { 1318.5f, 1975.5f };
+            for (int k = 0; k < notes.Length; k++)
+            {
+                int s0 = (int)(Rate * 0.09f * k);
+                for (int i = 0; i + s0 < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    float env = (1f - Mathf.Exp(-t * 400f)) * Mathf.Exp(-t * 6f);
+                    d[s0 + i] += (Mathf.Sin(2f * Mathf.PI * notes[k] * t) + 0.35f * Mathf.Sin(2f * Mathf.PI * notes[k] * 2.76f * t) * Mathf.Exp(-t * 14f)) * env * 0.5f;
+                }
+            }
+            purchaseClip = Clip("Purchase", Normalize(d, 0.6f));
+        }
+        Instance.player2D.PlayOneShot(purchaseClip, 0.55f);
+    }
+
     public static void Hit()
     {
         if (Instance != null && Instance.ready)

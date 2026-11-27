@@ -43,7 +43,7 @@ public class StoneCircleTrail : MonoBehaviour
         if (path.Count < 2)
             yield break;
 
-        Paint(path);
+        PaintPath(path);
         Signs(path);
     }
 
@@ -84,7 +84,16 @@ public class StoneCircleTrail : MonoBehaviour
 
     // ---------------------------------------------------------------- ground
 
-    void Paint(List<Vector3> path)
+    public static void PaintPath(List<Vector3> path)
+    {
+        PaintPaths(new List<List<Vector3>> { path }, null);
+    }
+
+    /// <summary>
+    /// Paints many dirt paths in one pass (the ground texture map is read and written once per
+    /// terrain), and clears trees off them and out of any (centre, radius) circles given.
+    /// </summary>
+    public static void PaintPaths(List<List<Vector3>> paths, List<Vector4> clearCircles)
     {
         foreach (Terrain terrain in Terrain.activeTerrains)
         {
@@ -93,8 +102,12 @@ public class StoneCircleTrail : MonoBehaviour
             Vector3 o = terrain.transform.position;
             Vector3 size = terrain.terrainData.size;
             bool touches = false;
-            foreach (Vector3 p in path)
-                if (p.x > o.x - 5f && p.x < o.x + size.x + 5f && p.z > o.z - 5f && p.z < o.z + size.z + 5f) { touches = true; break; }
+            foreach (List<Vector3> pl in paths)
+                foreach (Vector3 p in pl)
+                    if (p.x > o.x - 5f && p.x < o.x + size.x + 5f && p.z > o.z - 5f && p.z < o.z + size.z + 5f) { touches = true; break; }
+            if (clearCircles != null)
+                foreach (Vector4 c in clearCircles)
+                    if (c.x > o.x - c.w && c.x < o.x + size.x + c.w && c.z > o.z - c.w && c.z < o.z + size.z + c.w) touches = true;
             if (!touches)
                 continue;
 
@@ -115,6 +128,7 @@ public class StoneCircleTrail : MonoBehaviour
             float cellX = size.x / aw, cellZ = size.z / ah;
             float reach = HalfWidth + 1.4f;
 
+            foreach (List<Vector3> path in paths)
             for (int i = 0; i < path.Count - 1; i++)
             {
                 Vector2 a = new Vector2(path[i].x, path[i].z), b = new Vector2(path[i + 1].x, path[i + 1].z);
@@ -151,7 +165,13 @@ public class StoneCircleTrail : MonoBehaviour
             for (int i = 0; i < trees.Length; i++)
             {
                 Vector3 w = o + Vector3.Scale(trees[i].position, size);
-                if (NearPath(path, w, 3.4f))
+                bool clear = false;
+                foreach (List<Vector3> path in paths)
+                    if (NearPath(path, w, 3.4f)) { clear = true; break; }
+                if (!clear && clearCircles != null)
+                    foreach (Vector4 c in clearCircles)
+                        if (new Vector2(w.x - c.x, w.z - c.z).sqrMagnitude < c.w * c.w) { clear = true; break; }
+                if (clear)
                 {
                     trees[i].heightScale = 0f;
                     trees[i].widthScale = 0f;

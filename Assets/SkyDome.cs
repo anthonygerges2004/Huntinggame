@@ -41,6 +41,10 @@ public class SkyDome : MonoBehaviour
 
         Light sun = DayNightCycle.Instance != null ? DayNightCycle.Instance.sun : RenderSettings.sun;
         Vector3 toSun = sun != null ? -sun.transform.forward : new Vector3(0.3f, 0.6f, 0.7f).normalized;
+        // At night the light is the moon: keep the sun under the horizon, opposite the moon,
+        // so the sky draws the moon where the moonlight actually comes from.
+        if (DayNightCycle.Instance != null && DayNightCycle.Instance.IsNight)
+            toSun = new Vector3(-toSun.x, -0.35f, -toSun.z).normalized;
         float elev = toSun.y;
 
         float day = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.32f, elev));

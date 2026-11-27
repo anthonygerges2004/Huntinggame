@@ -51,7 +51,8 @@ public class Campfire : MonoBehaviour
         if (Keyboard.current == null || GamePause.Active)
             return;
 
-        if (Keyboard.current[fireKey].wasPressedThisFrame)
+        // F at the castle shops is not a request for a campfire.
+        if (Keyboard.current[fireKey].wasPressedThisFrame && !CastleShop.PlayerAtAnyShop())
             ToggleFire();
 
         if (Keyboard.current[cookKey].wasPressedThisFrame)

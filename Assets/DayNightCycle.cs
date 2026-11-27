@@ -89,14 +89,32 @@ public class DayNightCycle : MonoBehaviour
     {
         if (sun != null)
         {
-            // 0 = dawn, 0.25 = noon, 0.5 = dusk, 0.75 = midnight
-            sun.transform.rotation = Quaternion.Euler(timeOfDay * 360f, 170f, 0f);
-
-            // Dynamic intensity based on sun position with smooth curve
-            float sunHeight = Mathf.Sin(timeOfDay * Mathf.PI);
-            float shaped = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(sunHeight));
-            Daylight = Mathf.Lerp(0.16f, 1.35f, shaped);
-            sun.intensity = Daylight;
+            // The sun's path matches the clock: it rises at 0.7, crosses the sky and sets at 0.5
+            // (night is 0.5-0.7). It used to spin a full circle out of step with the clock, so
+            // for part of each day it shone up through the ground and the terrain went black.
+            bool nightNow = timeOfDay >= 0.5f && timeOfDay < 0.7f;
+            if (!nightNow)
+            {
+                float p = Mathf.Repeat(timeOfDay - 0.7f, 1f) / 0.8f;     // 0 sunrise .. 1 sunset
+                float arc = Mathf.Sin(p * Mathf.PI);                       // 0 at the horizon, 1 at noon
+                sun.transform.rotation = Quaternion.Euler(4f + arc * 62f, Mathf.Lerp(95f, 265f, p), 0f);
+                float shaped = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(arc * 1.5f));
+                Daylight = Mathf.Lerp(0.3f, 1.35f, shaped);
+                sun.intensity = Daylight;
+                // Low sun: long, soft shadows instead of a black ground.
+                sun.shadowStrength = Mathf.Lerp(0.4f, 0.85f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(arc * 3f)));
+            }
+            else
+            {
+                // Moonlight from above, cool and dim.
+                float q = (timeOfDay - 0.5f) / 0.2f;
+                float moonArc = Mathf.Sin(q * Mathf.PI);
+                sun.transform.rotation = Quaternion.Euler(28f + moonArc * 30f, Mathf.Lerp(265f, 455f, q), 0f);
+                Daylight = 0.16f;
+                float edge = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Min(q, 1f - q) * 8f));
+                sun.intensity = Mathf.Lerp(0.12f, 0.32f, edge);
+                sun.shadowStrength = 0.55f;
+            }
 
             // Smooth color transitions across entire day
             Color targetColor = Color.white;
