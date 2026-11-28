@@ -42,6 +42,15 @@ public class RideableHorse : MonoBehaviour
     float animVert;
     float animState;
     int lastDriveFrame = -1;
+    const float ClimbDuration = 1.45f;
+    Vector3 mountStart, mountFlank, approachCorner;
+    Quaternion mountStartRotation;
+    float approachDuration, mountElapsed, previousHeading;
+    public float MountSide { get; private set; }
+    public float MountProgress => Mathf.Clamp01((mountElapsed - approachDuration) / ClimbDuration);
+    public bool IsMounting => rider != null && MountProgress < 1f;
+    public float ApproachSpeed { get; private set; }
+    public float TurnLean { get; private set; }
     static float nextLivestockScan;
 
     public static bool IsRiding => Mounted != null;
@@ -154,7 +163,7 @@ public class RideableHorse : MonoBehaviour
 
         if (Mounted != null)
         {
-            if (Mounted.rider == player)
+            if (Mounted.rider == player && !Mounted.IsMounting)
                 Mounted.Dismount();
             return;
         }
@@ -213,7 +222,10 @@ public class RideableHorse : MonoBehaviour
         if (lastDriveFrame != Time.frameCount)
         {
             if (rider != null)
+            {
                 ResetGait();
+                ApproachSpeed = 0f;
+            }
             RecoverStamina(Time.deltaTime);
         }
         if (rider != null && animator != null && animator.isInitialized)
@@ -246,11 +258,39 @@ public class RideableHorse : MonoBehaviour
         if (rider == null || saddle == null)
             return;
 
-        rider.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        Quaternion heading = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
         // The player's origin is at the capsule center. Place the feet relative to the seat.
         Vector3 feetOffset = riderController == null ? Vector3.zero :
             rider.transform.TransformVector(riderController.center - Vector3.up * (riderController.height * 0.5f));
-        rider.transform.position = SeatPosition - Vector3.up * 0.92f - feetOffset;
+        Vector3 seated = SeatPosition - Vector3.up * 0.92f - feetOffset;
+        if (!IsMounting)
+        {
+            rider.transform.SetPositionAndRotation(seated, heading);
+            return;
+        }
+
+        // Approach outside the shoulder or haunch before lining up beside the back.
+        Quaternion facingFlank = heading * Quaternion.Euler(0f, -MountSide * 38f, 0f);
+        if (mountElapsed < approachDuration)
+        {
+            float t = Mathf.SmoothStep(0f, 1f, mountElapsed / approachDuration);
+            Vector3 a = Vector3.Lerp(mountStart, approachCorner, t);
+            Vector3 b = Vector3.Lerp(approachCorner, mountFlank, t);
+            Vector3 forward = Vector3.ProjectOnPlane(b - a, Vector3.up);
+            Quaternion path = forward.sqrMagnitude > 0.001f ? Quaternion.LookRotation(forward) : facingFlank;
+            Quaternion rotation = Quaternion.Slerp(mountStartRotation, path, Mathf.SmoothStep(0f, 1f, t / 0.25f));
+            rotation = Quaternion.Slerp(rotation, facingFlank, Mathf.SmoothStep(0f, 1f, (t - 0.65f) / 0.35f));
+            rider.transform.SetPositionAndRotation(Vector3.Lerp(a, b, t), rotation);
+            return;
+        }
+
+        float p = MountProgress;
+        float rise = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.60f, p));
+        float cross = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.34f, 0.84f, p));
+        float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.66f, 1f, p));
+        Vector3 position = Vector3.Lerp(mountFlank, seated, cross);
+        position.y = Mathf.Lerp(mountFlank.y, seated.y + 0.23f, rise) - 0.23f * settle;
+        rider.transform.SetPositionAndRotation(position, Quaternion.Slerp(facingFlank, heading, cross));
     }
 
     void EnsureSaddle()
@@ -278,12 +318,35 @@ public class RideableHorse : MonoBehaviour
 
     public void Mount(PlayerMove player)
     {
-        if (player == null || rider != null)
+        if (player == null || Mounted != null)
             return;
 
         rider = player;
         riderController = player.GetComponent<CharacterController>();
         Mounted = this;
+        mountStart = player.transform.position;
+        mountStartRotation = player.transform.rotation;
+        MountSide = Vector3.Dot(mountStart - SeatPosition, transform.right) <= 0f ? -1f : 1f;
+        float height = SeatPosition.y - transform.position.y;
+        float flankDistance = Mathf.Clamp(height * 0.35f + 0.25f, 0.55f, 1.05f);
+        mountFlank = SeatPosition + transform.right * (MountSide * flankDistance) - transform.forward * 0.14f;
+        mountFlank.y = mountStart.y;
+        if (riderController != null && WorldGround.TryGetGround(mountStart, out Vector3 startGround, out _) &&
+            WorldGround.TryGetGround(mountFlank, out Vector3 flankGround, out _))
+        {
+            float feetY = player.transform.TransformPoint(riderController.center -
+                Vector3.up * (riderController.height * 0.5f)).y;
+            // Riders on a floor, bridge, or in another scene need their own ground plane.
+            if (Mathf.Abs(feetY - startGround.y) < 0.45f)
+                mountFlank.y += flankGround.y - startGround.y;
+        }
+        approachCorner = mountFlank + transform.forward * Vector3.Dot(mountStart - mountFlank, transform.forward);
+        float distance = HorizontalDistance(mountStart, mountFlank);
+        approachDuration = Mathf.Max(0.45f, distance / 2.2f);
+        previousHeading = transform.eulerAngles.y;
+        ApproachSpeed = mountElapsed = 0f;
+        ResetGait();
+        PlayerMove.SetGait(false, false, false, 1f);
 
         if (ambient != null)
             ambient.PauseWander = true;
@@ -298,6 +361,7 @@ public class RideableHorse : MonoBehaviour
 
         if (Inventory.Instance != null)
         {
+            Inventory.Instance.ApplySelectedWeapon(false);
             string msg = gallopAnimSpeed > 1.1f
                 ? "Hermit's steed — E to dismount. Shift gallops fast."
                 : "On the horse. E to dismount. Shift to gallop.";
@@ -346,6 +410,7 @@ public class RideableHorse : MonoBehaviour
         riderController = null;
         if (Mounted == this)
             Mounted = null;
+        if (Inventory.Instance != null) Inventory.Instance.ApplySelectedWeapon(false);
     }
 
     public void Drive(Vector2 input, bool running, float deltaTime)
@@ -353,8 +418,19 @@ public class RideableHorse : MonoBehaviour
         if (rider == null)
             return;
 
-        bool galloping = running && input.y > 0f && !winded;
         lastDriveFrame = Time.frameCount;
+        if (IsMounting)
+        {
+            Vector3 before = rider.transform.position;
+            mountElapsed += Mathf.Max(0f, deltaTime);
+            SyncRiderTransform();
+            ApproachSpeed = mountElapsed < approachDuration && deltaTime > 0f
+                ? HorizontalDistance(before, rider.transform.position) / deltaTime : 0f;
+            RecoverStamina(deltaTime);
+            return;
+        }
+
+        bool galloping = running && input.y > 0f && !winded;
         if (galloping)
         {
             Stamina01 = Mathf.Max(0f, Stamina01 - deltaTime / Mathf.Max(1f, gallopDurationSeconds));
@@ -367,6 +443,11 @@ public class RideableHorse : MonoBehaviour
         float acceleration = galloping ? runSpeed * 1.6f : Mathf.Max(walkSpeed * 5f, runSpeed * 2f);
         travelSpeed = Mathf.MoveTowards(travelSpeed, targetSpeed, deltaTime * acceleration);
         transform.Rotate(0f, input.x * turnSpeed * deltaTime, 0f);
+        float heading = transform.eulerAngles.y;
+        float turn = Mathf.DeltaAngle(previousHeading, heading) / Mathf.Max(0.001f, deltaTime * turnSpeed);
+        float load = Mathf.Clamp01(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, runSpeed));
+        TurnLean = Mathf.Lerp(TurnLean, Mathf.Clamp(turn, -1f, 1f) * load, 1f - Mathf.Exp(-6f * deltaTime));
+        previousHeading = heading;
         Vector3 p = transform.position + transform.forward * (travelSpeed * deltaTime);
         if (WorldGround.TryGetGround(p, out Vector3 g, out _))
             p.y = g.y;
@@ -404,6 +485,7 @@ public class RideableHorse : MonoBehaviour
     void ResetGait()
     {
         travelSpeed = animVert = animState = 0f;
+        TurnLean = 0f;
         SetHorseAnim();
     }
 

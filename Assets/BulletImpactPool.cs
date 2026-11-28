@@ -19,7 +19,7 @@ public sealed class BulletImpactPool : MonoBehaviour
     Vector3 lastPoint;
     float lastTime = -10f;
 
-    public void Play(Vector3 point, Vector3 normal, bool water)
+    public void Play(Vector3 point, Vector3 normal, bool water, float power = 1f)
     {
         if (Time.time - lastTime < 0.045f && (point - lastPoint).sqrMagnitude < 0.25f) return;
         lastPoint = point;
@@ -34,10 +34,13 @@ public sealed class BulletImpactPool : MonoBehaviour
         impact.spray.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = impact.spray.main;
         main.startColor = water ? new Color(0.72f, 0.9f, 1f, 0.8f) : new Color(0.42f, 0.32f, 0.19f, 0.75f);
-        main.startSpeed = water ? new ParticleSystem.MinMaxCurve(1.5f, 3.8f) : new ParticleSystem.MinMaxCurve(0.3f, 1.4f);
+        main.startSpeed = water ? new ParticleSystem.MinMaxCurve(1.5f, 3.8f) : new ParticleSystem.MinMaxCurve(0.65f, 1.9f * Mathf.Sqrt(power));
         main.startSize = water ? new ParticleSystem.MinMaxCurve(0.025f, 0.07f) : new ParticleSystem.MinMaxCurve(0.04f, 0.12f);
         main.gravityModifier = water ? 0.8f : 0.25f;
-        impact.spray.Emit(water ? 14 : 9);
+        impact.spray.Emit(water ? 14 : Mathf.RoundToInt(9f * power));
+        if (!water)
+            impact.spray.Emit(new ParticleSystem.EmitParams { startColor = new Color(0.24f, 0.17f, 0.11f),
+                startSize = 0.035f, startLifetime = 0.28f }, Mathf.CeilToInt(4f * power));
         PoseRing(impact);
         GameAudio.BulletImpact(point, water);
     }

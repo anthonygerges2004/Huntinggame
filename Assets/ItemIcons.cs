@@ -36,7 +36,7 @@ public static class ItemIcons
         return null;
     }
 
-    static readonly string[] ShopItems = { "greatcoat", "poncho", "coat", "oilskin", "vest", "cap", "cloak", "scarf", "sash", "headband", "goggles", "lighter", "table", "pickaxe" };
+    static readonly string[] ShopItems = { "backpack", "greatcoat", "poncho", "coat", "oilskin", "vest", "cap", "cloak", "scarf", "sash", "headband", "goggles", "lighter", "table", "pickaxe" };
 
     static Shader ShopArt(string kind)
     {
@@ -49,6 +49,12 @@ public static class ItemIcons
         Part[] shapes;
         switch (kind)
         {
+            case "backpack":
+                c = new Color(0.86f, 0.83f, 0.72f);
+                shapes = new[] { Bar(-0.08f, 0.20f, 0.08f, 0.20f, 0.05f),
+                    Bar(-0.11f, 0.04f, 0.11f, 0.04f, 0.15f), Block(0, -0.09f, 0.25f, 0.17f),
+                    Block(0, -0.14f, 0.18f, 0.08f), Block(0, 0.04f, 0.19f, 0.035f) };
+                break;
             case "poncho": c = new Color(0.94f,0.62f,0.08f); shapes = new[]{Block(0,0,0.19f,0.25f),Bar(-0.10f,0.18f,-0.30f,-0.16f,0.09f),Bar(0.10f,0.18f,0.30f,-0.16f,0.09f)}; break;
             case "greatcoat": c = new Color(0.56f,0.12f,0.23f); shapes = new[]{Block(0,-0.04f,0.19f,0.31f),Bar(-0.14f,0.16f,-0.25f,-0.09f,0.06f),Bar(0.14f,0.16f,0.25f,-0.09f,0.06f)}; break;
             case "scarf": c = new Color(0.62f,0.22f,0.12f); shapes = new[]{Block(0,0.10f,0.23f,0.08f),Block(0.12f,-0.08f,0.07f,0.16f,-14f)}; break;

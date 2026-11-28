@@ -48,6 +48,7 @@ public class CameraViewSwitcher : MonoBehaviour
     }
 
     private bool isFirstPerson;
+    bool showingWorkArms;
     private Renderer[] weaponRenderers;
     private Renderer[] handAxeRenderers;
     private Transform cameraParent;
@@ -149,6 +150,18 @@ public class CameraViewSwitcher : MonoBehaviour
             : (eyePoint != null ? eyePoint.position : transform.position + Vector3.up * 1.6f);
         // A slow lerp chases the head bob and the view vibrates. Snap to the eye.
         cam.localPosition = targetLocal;
+        var build = CampfireBuild.Active;
+        if (build != null)
+        {
+            float blend = build.Kneel;
+            Vector3 pile = build.transform.position;
+            Vector3 lowEye = pile + build.transform.forward * 0.55f + Vector3.up * 0.98f;
+            cam.position = Vector3.Lerp(cam.position, lowEye, blend);
+            Quaternion look = Quaternion.LookRotation(pile + Vector3.up * 0.14f - lowEye);
+            cam.rotation = Quaternion.Slerp(cam.rotation, look, blend);
+        }
+        if (showingWorkArms != (build != null))
+            ApplyBodyVisibility();
     }
 
     private void UpdateThirdPerson()
@@ -396,10 +409,12 @@ public class CameraViewSwitcher : MonoBehaviour
             return;
 
         var mode = isFirstPerson ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
+        showingWorkArms = isFirstPerson && CampfireBuild.Active != null;
         foreach (var r in bodyRenderers)
         {
             if (r != null)
-                r.shadowCastingMode = mode;
+                r.shadowCastingMode = showingWorkArms && r.name.StartsWith("SK_Military_Male_Arms")
+                    ? ShadowCastingMode.On : mode;
         }
 
         ApplyWeaponVisibility();
@@ -410,7 +425,7 @@ public class CameraViewSwitcher : MonoBehaviour
         if (weaponRenderers == null)
             return;
 
-        bool axeOut = AxeSwing.HasAxe && !PlayerShotgun.IsEquipped && Inventory.AxeInHand;
+        bool axeOut = AxeSwing.HasAxe && !PlayerShotgun.IsEquipped && Inventory.AxeInHand && !CampfireBuild.Busy;
         SetRenderersEnabled(weaponRenderers, isFirstPerson && axeOut);
         SetRenderersEnabled(handAxeRenderers, !isFirstPerson && axeOut);
     }

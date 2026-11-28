@@ -102,6 +102,19 @@ public class SurvivalistBody : MonoBehaviour
         link.srcFeet = Bones(src);
         link.dstFeet = dstFeet;
         link.dstPelvis = dst.GetBoneTransform(HumanBodyBones.Hips);
+        link.leftThigh = dst.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+        link.leftShin = dst.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+        link.leftBoot = dst.GetBoneTransform(HumanBodyBones.LeftFoot);
+        link.rightThigh = dst.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+        link.rightShin = dst.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+        link.rightBoot = dst.GetBoneTransform(HumanBodyBones.RightFoot);
+        if (link.leftBoot != null && link.rightBoot != null)
+        {
+            link.leftBootRest = Quaternion.Inverse(player.rotation) * link.leftBoot.rotation;
+            link.rightBootRest = Quaternion.Inverse(player.rotation) * link.rightBoot.rotation;
+        }
+        foreach (var part in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            if (part.name == "SK_Military_Backpack1") { link.packMesh = part; break; }
         link.dstRightLower = dst.GetBoneTransform(HumanBodyBones.RightLowerArm);
         link.dstHand = dstHand;
         link.dstLeftUpper = dst.GetBoneTransform(HumanBodyBones.LeftUpperArm);
@@ -259,14 +272,12 @@ public class SurvivalistBody : MonoBehaviour
 
         // HumanPose stores root-space body translation; keep the visual anchored to the capsule.
         body.SetPositionAndRotation(Feet(), transform.rotation);
-        if (RideableHorse.Mounted != null && dstPelvis != null)
-        {
-            RideableHorse horse = RideableHorse.Mounted;
-            body.position += horse.SeatPosition + Vector3.up * (0.10f + horse.RiderLift) - dstPelvis.position;
-        }
-        ApplyRelaxedCrouchArms();
         StandOnGround();
+        if (RideableHorse.Mounted != null && dstPelvis != null)
+            FitRider(RideableHorse.Mounted);
+        ApplyRelaxedCrouchArms();
         FollowHands();
+        UpdatePackFinish();
         if (Application.isPlaying) UpdateTailorClothes();
         HideOldRig();
     }
@@ -402,14 +413,87 @@ public class SurvivalistBody : MonoBehaviour
     // or a seated rider, and include the measured sole depth instead of sinking the boots.
     void StandOnGround()
     {
-        if (RideableHorse.IsRiding || (controller != null && !controller.isGrounded))
+        RideableHorse horse = RideableHorse.Mounted;
+        float weight = horse != null ? 1f - Mathf.SmoothStep(0f, 1f, horse.MountProgress / 0.24f) : 1f;
+        if (weight <= 0f || (horse == null && controller != null && !controller.isGrounded))
             return;
         float low = LowestContact();
         if (float.IsPositiveInfinity(low))
             low = Lowest(dstFeet) - soleBelowFoot;
         if (float.IsPositiveInfinity(low))
             return;
-        body.position += Vector3.up * (Feet().y + 0.015f - low);
+        body.position += Vector3.up * ((Feet().y + 0.015f - low) * weight);
+    }
+
+    void FitRider(RideableHorse horse)
+    {
+        float p = horse.MountProgress;
+        if (p <= 0f) return;
+        Vector3 right = horse.transform.right, forward = horse.transform.forward;
+        float lift = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.16f, 0.55f, p));
+        // The capsule follows the mounting arc. Pin the pelvis relative to that moving
+        // capsule so retargeting does not pull the character straight onto the saddle.
+        Vector3 hips = Feet() + Vector3.up * (1.02f + horse.RiderLift);
+        float stride = Mathf.Sin(horse.StrideAngle);
+        hips += right * (0.022f * stride * horse.WalkBlend + 0.035f * horse.TurnLean);
+        hips += forward * (0.035f * stride * horse.GallopBlend);
+        body.position += (hips - dstPelvis.position) * lift;
+
+        Vector3 seat = horse.SeatPosition;
+        float side = horse.MountSide;
+        float grip = Mathf.SmoothStep(0f, 1f, p / 0.22f);
+        float seated = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.56f, 0.95f, p));
+        Vector3 support = seat + right * (side * 0.16f) + Vector3.up * 0.045f;
+        Vector3 hands = seat + forward * (0.34f + 0.06f * horse.GallopBlend) + Vector3.up * 0.32f;
+        hands += forward * (0.025f * stride * horse.WalkBlend + 0.04f * stride * horse.GallopBlend);
+        Vector3 left = Vector3.Lerp(support - forward * (side * 0.16f), hands - right * 0.12f, seated);
+        Vector3 rightHand = Vector3.Lerp(support + forward * (side * 0.16f), hands + right * 0.12f, seated);
+        CarcassBackCarry.SolveArm(dstLeftUpper, dstLeftLower, dstLeftHand, left, -right - Vector3.up, grip);
+        CarcassBackCarry.SolveArm(dstRightUpper, dstRightLower, dstHand, rightHand, right - Vector3.up, grip);
+
+        float legWidth = Mathf.Clamp((seat.y - horse.transform.position.y) * 0.25f, 0.27f, 0.40f);
+        float nearFoot = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.12f, 0.39f, p));
+        float farFoot = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.76f, 0.96f, p));
+        FitRidingBoot(horse, leftThigh, leftShin, leftBoot, leftBootRest, -1f, legWidth, side < 0f ? nearFoot : farFoot);
+        FitRidingBoot(horse, rightThigh, rightShin, rightBoot, rightBootRest, 1f, legWidth, side > 0f ? nearFoot : farFoot);
+
+        // Guide the trailing boot up and behind the rider, then down the opposite flank.
+        if (p <= 0.28f || p >= 0.94f) return;
+        float cross = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.31f, 0.88f, p));
+        float arc = Mathf.Sin(Mathf.PI * cross);
+        Vector3 boot = seat + right * (side * Mathf.Lerp(0.56f, -0.37f, cross))
+            - forward * (0.10f + 0.37f * arc) + Vector3.up * (-0.53f + 0.76f * arc);
+        float guide = Mathf.SmoothStep(0f, 1f, (p - 0.28f) / 0.13f)
+            * (1f - Mathf.SmoothStep(0f, 1f, (p - 0.79f) / 0.15f));
+        bool useRight = side < 0f;
+        CarcassBackCarry.SolveArm(useRight ? rightThigh : leftThigh, useRight ? rightShin : leftShin,
+            useRight ? rightBoot : leftBoot, boot, forward - right * side, guide);
+    }
+
+    static void FitRidingBoot(RideableHorse horse, Transform thigh, Transform shin, Transform boot,
+        Quaternion rest, float side, float width, float weight)
+    {
+        if (weight <= 0f || boot == null || thigh == null || shin == null) return;
+        Transform frame = horse.transform;
+        float length = Vector3.Distance(thigh.position, shin.position) + Vector3.Distance(shin.position, boot.position);
+        Vector3 ankle = horse.SeatPosition + frame.right * (side * width) - frame.up * (length * 0.74f)
+            + frame.forward * (0.035f + 0.035f * horse.GallopBlend);
+        Quaternion before = boot.rotation;
+        CarcassBackCarry.SolveArm(thigh, shin, boot, ankle, frame.forward + frame.right * (side * 0.67f), weight);
+        boot.rotation = Quaternion.Slerp(before, frame.rotation * Quaternion.Euler(-5f, side * 8f, 0f) * rest, weight);
+    }
+
+    void UpdatePackFinish()
+    {
+        var bag = Inventory.Instance;
+        if (packMesh == null || bag == null || lastPackFinish == bag.PackFinish) return;
+        lastPackFinish = bag.PackFinish;
+        if (packProperties == null) packProperties = new MaterialPropertyBlock();
+        packMesh.GetPropertyBlock(packProperties, 0);
+        Color tint = Inventory.PackFinishes[lastPackFinish].tint;
+        packProperties.SetColor("_BaseColor", tint);
+        packProperties.SetColor("_Color", tint);
+        packMesh.SetPropertyBlock(packProperties, 0);
     }
 
     static bool IsArmMuscle(string name) => name.Contains("Shoulder") || name.Contains("Arm") ||
@@ -536,15 +620,34 @@ public class SurvivalistBody : MonoBehaviour
     {
         var playerGun = PlayerShotgun.Instance;
         Transform gun = playerGun != null ? playerGun.HandGun : null;
-        if (gun == null || !gun.gameObject.activeInHierarchy || dstRightUpper == null ||
-            RideableHorse.IsRiding || CarcassBackCarry.IsCarrying) return;
-
-        // Transfer the prop layout from the source shoulder before fitting either wrist.
-        gun.position += dstRightUpper.position - playerGun.ThirdPersonAnchor;
+        if (playerGun == null || dstLeftUpper == null || dstRightUpper == null) return;
+        bool held = gun != null && gun.gameObject.activeInHierarchy && !CarcassBackCarry.IsCarrying;
+        if (held) gun.position += dstRightUpper.position - playerGun.ThirdPersonAnchor;
+        Vector3 shoulders = (dstLeftUpper.position + dstRightUpper.position) * 0.5f;
+        Vector3 bodyUp = (shoulders - dstPelvis.position).normalized;
+        Vector3 forward = Vector3.Cross(dstRightUpper.position - dstLeftUpper.position, bodyUp);
+        Quaternion torso = forward.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(forward, bodyUp) : transform.rotation;
+        playerGun.PoseBackpackGuns(Inventory.Instance, shoulders, torso);
+        if (!held || (RideableHorse.IsRiding && playerGun.PackTransfer <= 0f)) return;
         playerGun.GetGripTargets(out Vector3 right, out Vector3 left);
         float carry = playerGun.CarryGripWeight;
         rightPalm.Fit(dstHand, gun.rotation, carry, ref right);
         leftPalm.Fit(dstLeftHand, Quaternion.LookRotation(gun.right + gun.up * 0.45f, gun.forward), carry, ref left);
+        float transfer = playerGun.PackTransfer;
+        if (transfer > 0f && Inventory.Instance != null)
+        {
+            float support = 1f - Mathf.SmoothStep(0f, 1f, transfer / 0.55f);
+            float grasp = Mathf.SmoothStep(0f, 1f, PlayerShotgun.GunPresent / 0.18f);
+            Vector3 elbow = torso * Vector3.Lerp(Vector3.down, Vector3.back, transfer);
+            Vector3 relaxed = torso * new Vector3(0f, -0.53f, 0.075f);
+            right = Vector3.Lerp(dstRightUpper.position + relaxed, right, grasp);
+            left = Vector3.Lerp(dstLeftUpper.position + relaxed, left, grasp);
+            CarcassBackCarry.SolveArm(dstRightUpper, dstRightLower, dstHand, right, elbow + transform.right,
+                playerGun.LeftPackLane ? support : 1f);
+            CarcassBackCarry.SolveArm(dstLeftUpper, dstLeftLower, dstLeftHand, left, elbow - transform.right,
+                playerGun.LeftPackLane ? 1f : support);
+            return;
+        }
         if (dstLeftUpper != null && dstLeftLower != null && dstLeftHand != null)
         {
             float reach = Vector3.Distance(dstLeftUpper.position, dstLeftLower.position)
@@ -583,9 +686,22 @@ public class SurvivalistBody : MonoBehaviour
             hand.rotation = Quaternion.Slerp(hand.rotation, grip * Quaternion.Inverse(frame), weight);
             target -= hand.TransformVector(offset) * weight;
         }
+
+        public Vector3 Center(Transform hand) => hand.TransformPoint(offset);
     }
 
     CarryPalm rightPalm, leftPalm;
+
+    public Vector3 PlaceCampfireHand(Vector3 target, Quaternion grip, float weight)
+    {
+        if (dstHand == null) return target;
+        rightPalm.Fit(dstHand, grip, weight, ref target);
+        Quaternion rotation = dstHand.rotation;
+        CarcassBackCarry.SolveArm(dstRightUpper, dstRightLower, dstHand, target,
+            transform.right * 0.8f - transform.up, weight);
+        dstHand.rotation = rotation;
+        return rightPalm.Center(dstHand);
+    }
 
     public void PlaceReelHand(Vector3 knob, Quaternion rotation)
     {
@@ -616,6 +732,11 @@ public class SurvivalistBody : MonoBehaviour
     }
 
     Transform dstPelvis, dstRightLower, dstHand;
+    Transform leftThigh, leftShin, leftBoot, rightThigh, rightShin, rightBoot;
+    Quaternion leftBootRest, rightBootRest;
+    SkinnedMeshRenderer packMesh;
+    int lastPackFinish = -1;
+    MaterialPropertyBlock packProperties;
     Transform dstLeftUpper, dstLeftLower, dstLeftHand, dstRightUpper;
     Transform[] srcFeet = System.Array.Empty<Transform>();
     Transform[] dstFeet = System.Array.Empty<Transform>();

@@ -3,6 +3,14 @@ using NUnit.Framework;
 
 public class SurvivalFatigueTests
 {
+    [Test] public void OpposingChangesUseTheirOwnBuildAndRecoveryTimes()
+    {
+        Assert.AreEqual(SurvivalFatigueFuzzy.Approach(0.2f, 0.8f, 1f, 2f),
+            SurvivalFatigueFuzzy.Approach(0.2f, 0.8f, 1f, 2f, 6f));
+        Assert.AreEqual(SurvivalFatigueFuzzy.Approach(0.8f, 0.2f, 1f, 6f),
+            SurvivalFatigueFuzzy.Approach(0.8f, 0.2f, 1f, 2f, 6f));
+    }
+
     [Test] public void HealthyAndDryHasNoPenalty()
     {
         Assert.AreEqual(0f, SurvivalFatigueFuzzy.Evaluate(1f, 1f, 1f, 0f).fatigue, 0.00001f);

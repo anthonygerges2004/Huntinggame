@@ -9,6 +9,32 @@ public partial class Inventory
     readonly int[] selectedSkins = new int[WeaponVisual.Count];
     float nextRankRewardCheck;
 
+    public static readonly (string name, Color tint, int price)[] PackFinishes =
+    {
+        ("Field canvas", Color.white, 0),
+        ("Pine green", new Color(0.40f, 0.70f, 0.42f), 12),
+        ("Rust red", new Color(0.88f, 0.42f, 0.28f), 18),
+        ("Slate blue", new Color(0.45f, 0.62f, 0.92f), 22)
+    };
+    int packFinishesOwned = 1;
+    public int PackFinish { get; private set; }
+    public bool OwnsPackFinish(int index) => (uint)index < PackFinishes.Length && (packFinishesOwned & (1 << index)) != 0;
+
+    public bool SelectPackFinish(int index, bool freeMarket)
+    {
+        if ((uint)index >= PackFinishes.Length) return false;
+        var finish = PackFinishes[index];
+        if (!OwnsPackFinish(index) && !freeMarket && !SpendCoins(finish.price))
+        {
+            ShowNotice("Need " + finish.price + " coins for this backpack skin.");
+            return false;
+        }
+        packFinishesOwned |= 1 << index;
+        PackFinish = index;
+        ShowNotice(finish.name + " backpack equipped.");
+        return true;
+    }
+
     public void GrantRankWeapons()
     {
         foreach (HuntWeapon weapon in RankWeaponOrder)

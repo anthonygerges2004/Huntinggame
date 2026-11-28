@@ -144,6 +144,59 @@ public class PlayerCharacterAnimationTests
     }
 
     [Test]
+    public void Riding_MountsFromEitherFlankBeforeRespondingToSteering()
+    {
+        CheckMountFromSide(-1f);
+        CheckMountFromSide(1f);
+    }
+
+    static void CheckMountFromSide(float side)
+    {
+        var horse = new GameObject("Horse").AddComponent<RideableHorse>();
+        var player = new GameObject("Rider", typeof(CharacterController), typeof(PlayerMove));
+        bool moving = PlayerMove.IsMoving, sprinting = PlayerMove.IsSprinting, crouching = PlayerMove.IsCrouching;
+        float noise = PlayerMove.SurfaceNoise;
+        try
+        {
+            typeof(RideableHorse).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(horse, null);
+            Vector3 start = new Vector3(side * 2f, 1f, -0.8f);
+            player.transform.position = start;
+            horse.Mount(player.GetComponent<PlayerMove>());
+            Assert.AreEqual(start, player.transform.position);
+            Assert.AreEqual(side, horse.MountSide);
+            Assert.IsTrue(horse.IsMounting);
+            float peak = start.y;
+            Vector3 last = start;
+            for (int frame = 0; frame < 240 && horse.IsMounting; frame++)
+            {
+                horse.Drive(Vector2.one, true, 1f / 60f);
+                Vector3 now = player.transform.position;
+                Assert.Less(Vector3.Distance(last, now), 0.12f, "Discontinuous mount trajectory");
+                if (horse.MountProgress < 0.35f) Assert.Greater(now.x * side, 0.35f);
+                peak = Mathf.Max(peak, now.y);
+                last = now;
+            }
+            Assert.IsFalse(horse.IsMounting);
+            Assert.Greater(peak - last.y, 0.15f, "Hips should rise before settling onto the back.");
+            Assert.AreEqual(horse.SeatPosition.x, last.x, 0.001f);
+            Assert.AreEqual(Vector3.zero, horse.transform.position);
+            Assert.AreEqual(0f, horse.transform.eulerAngles.y);
+            Assert.AreEqual(1f, horse.Stamina01);
+            horse.Drive(new Vector2(side, 1f), true, 0.5f);
+            Assert.Greater(horse.TurnLean * side, 0.2f);
+            horse.Drive(Vector2.zero, false, 1f);
+            Assert.Less(Mathf.Abs(horse.TurnLean), 0.01f);
+        }
+        finally
+        {
+            horse.Dismount();
+            Object.DestroyImmediate(horse.gameObject);
+            Object.DestroyImmediate(player);
+            PlayerMove.SetGait(moving, sprinting, crouching, noise);
+        }
+    }
+
+    [Test]
     public void Riding_LongGallopSpendsOnlyTheMountedHorsesStamina()
     {
         var first = new GameObject("First horse").AddComponent<RideableHorse>();
@@ -158,6 +211,7 @@ public class PlayerCharacterAnimationTests
             typeof(RideableHorse).GetMethod("Awake", lifecycle).Invoke(first, null);
             typeof(RideableHorse).GetMethod("Awake", lifecycle).Invoke(second, null);
             first.Mount(player);
+            first.Drive(Vector2.zero, false, 5f);
             for (int i = 0; i < 90; i++)
                 first.Drive(Vector2.up, true, 1f);
             Assert.AreEqual(0.5f, first.Stamina01, 0.001f);
@@ -166,12 +220,15 @@ public class PlayerCharacterAnimationTests
             Assert.AreEqual(riderStamina, PlayerMove.Stamina01);
 
             first.Dismount();
+            player.transform.position = second.transform.position + Vector3.left;
             second.Mount(player);
             Assert.AreEqual(1f, second.Stamina01);
             second.Dismount();
+            player.transform.position = first.transform.position + Vector3.left;
             first.Mount(player);
             Assert.AreEqual(0.5f, first.Stamina01, 0.001f);
-            first.Drive(Vector2.up, true, 91f);
+            first.Drive(Vector2.zero, false, 5f);
+            first.Drive(Vector2.up, true, first.gallopDurationSeconds);
             first.Drive(Vector2.up, true, 1f);
             Assert.AreEqual(0f, first.GallopBlend);
             first.Drive(Vector2.zero, false, 12f);
@@ -209,6 +266,7 @@ public class PlayerCharacterAnimationTests
             var animator = horse.GetComponent<Animator>();
             animator.Rebind();
             mount.Mount(player.GetComponent<PlayerMove>());
+            mount.Drive(Vector2.zero, false, 5f);
             Vector3 start = horse.transform.position;
             mount.Drive(Vector2.right, false, 0.25f);
             Assert.AreEqual(30f, horse.transform.eulerAngles.y, 0.01f);

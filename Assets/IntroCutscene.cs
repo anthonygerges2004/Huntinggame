@@ -422,7 +422,7 @@ public class IntroCutscene : MonoBehaviour
             voice.panStereo = girl ? -0.15f : 0.15f;
             if (voice.clip != null) voice.Play();
             float duration = voice.clip != null ? voice.clip.length : 4.8f;
-            prologueText.text = $"<size=65%><b>{speaker.name}</b></size>\n{lines[i]}";
+            prologueText.text = lines[i];
             prologueText.alpha = 1f;
             bool twoShot = i == 0 || i == 3;
             Vector3 focus = twoShot ? eyes : Vector3.Lerp(eyes, speaker.head.position + Vector3.up * 0.12f, 0.78f);
@@ -452,6 +452,16 @@ public class IntroCutscene : MonoBehaviour
             speaker.armR.localRotation = Quaternion.identity;
         }
         voice.Stop();
+        Quaternion listeningPose = daughter.head.localRotation;
+        // Let her take in the last line before the valley prologue begins.
+        for (float t = 0f; t < 1.1f && !skipping; t += Time.unscaledDeltaTime)
+        {
+            UpdateSkip();
+            float nod = Mathf.Sin(Mathf.PI * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.95f, t)));
+            daughter.head.localRotation = listeningPose * Quaternion.Euler(5f * nod, 0f, 0f);
+            prologueText.alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.7f, t));
+            yield return null;
+        }
         prologueText.alpha = 0f;
         subtitle.anchorMin = originalMin;
         subtitle.anchorMax = originalMax;

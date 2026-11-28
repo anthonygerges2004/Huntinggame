@@ -142,6 +142,39 @@ public class HuntProgressTests
     }
 
     [Test]
+    public void BackpackKeepsExtraGunsAndCanExchangeOneWithTheHotbar()
+    {
+        HuntProgress.AddXp(1400);
+        Assert.AreEqual(3, inventory.CarriedGunCount);
+        Assert.AreEqual(0, inventory.HotbarKeyFor(HuntWeapon.Rifle));
+        Assert.IsTrue(inventory.OwnsWeapon(HuntWeapon.Rifle));
+        var canSwap = typeof(Inventory).GetMethod("CanSwapLoadout", Private);
+        Assert.AreEqual(false, canSwap.Invoke(inventory, new object[] { 5, 4 }));
+        Assert.AreEqual(false, canSwap.Invoke(inventory, new object[] { 4, 5 }));
+        Assert.AreEqual(true, canSwap.Invoke(inventory, new object[] { 5, 0 }));
+        typeof(Inventory).GetMethod("EquipFromSlot", Private).Invoke(inventory, new object[] { 5 });
+        Assert.AreEqual(1, inventory.HotbarKeyFor(HuntWeapon.Rifle));
+        Assert.AreEqual(0, inventory.HotbarKeyFor(HuntWeapon.Pistol));
+        Assert.IsTrue(inventory.OwnsWeapon(HuntWeapon.Pistol));
+        Assert.AreEqual(3, inventory.CarriedGunCount);
+    }
+
+    [Test]
+    public void BackpackFinishesChargeOnceAndKeepThePreviousFinishWhenUnaffordable()
+    {
+        inventory.coins = 12;
+        Assert.IsTrue(inventory.SelectPackFinish(1, false));
+        Assert.AreEqual(0, inventory.coins);
+        Assert.IsFalse(inventory.SelectPackFinish(2, false));
+        Assert.AreEqual(1, inventory.PackFinish);
+        Assert.IsTrue(inventory.SelectPackFinish(0, false));
+        Assert.IsTrue(inventory.SelectPackFinish(1, false));
+        Assert.IsTrue(inventory.SelectPackFinish(2, true));
+        Assert.AreEqual(0, inventory.coins);
+        Assert.AreEqual(2, inventory.PackFinish);
+    }
+
+    [Test]
     public void FullBagDefersFreeGunUntilSpaceIsAvailable()
     {
         inventory.GiveWood(64 * 25);
@@ -186,7 +219,8 @@ public class HuntProgressTests
         Assert.DoesNotThrow(() => visual = model.AddComponent<GunSkinVisual>());
         Assert.DoesNotThrow(() => visual.Apply(1));
         renderer.GetPropertyBlock(block);
-        Assert.AreEqual(GunSkins.Tint(1), block.GetColor(color));
+        // Unity converts material colors through the project's color space on readback.
+        Assert.That(((Vector4)(GunSkins.Tint(1) - block.GetColor(color))).magnitude, Is.LessThan(0.0001f));
         visual.Apply(0);
         renderer.GetPropertyBlock(block);
         Assert.AreEqual(Color.red, block.GetColor(color));

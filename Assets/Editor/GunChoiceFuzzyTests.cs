@@ -5,6 +5,31 @@ using NUnit.Framework;
 public class GunChoiceFuzzyTests
 {
     [Test]
+    public void ScoreAtThresholdIsEligibleWhetherEquippedOrNot()
+    {
+        var bands = GunChoiceFuzzy.Bands.Standard();
+        bands.scoreFloor = 1f;
+        var sample = new GunChoiceFuzzy.Sample { rifleRounds = 5, rifleMag = 5, distance = 80f };
+        Assert.AreEqual(HuntWeapon.Rifle, GunChoiceFuzzy.Choose(sample, GunChoiceFuzzy.Target.Deer(), bands).weapon);
+        sample.equipped = HuntWeapon.Rifle;
+        Assert.AreEqual(HuntWeapon.Rifle, GunChoiceFuzzy.Choose(sample, GunChoiceFuzzy.Target.Deer(), bands).weapon);
+    }
+
+    [Test]
+    public void PoorFitAndOutOfRangeHaveDifferentHintReasons()
+    {
+        var sample = new GunChoiceFuzzy.Sample { shotgunRounds = 1, shotgunMag = 2, shotgunRange = 120f, distance = 65f };
+        var choice = GunChoiceFuzzy.Choose(sample);
+        Assert.AreEqual(HuntWeapon.None, choice.weapon);
+        Assert.IsTrue(choice.loadedButPoorFit);
+        Assert.IsFalse(choice.loadedButOutOfReach);
+        sample.distance = 121f;
+        choice = GunChoiceFuzzy.Choose(sample);
+        Assert.IsFalse(choice.loadedButPoorFit);
+        Assert.IsTrue(choice.loadedButOutOfReach);
+    }
+
+    [Test]
     public void CloseTarget_PicksTheShotgun()
     {
         GunChoiceFuzzy.Choice choice = Full(16f);

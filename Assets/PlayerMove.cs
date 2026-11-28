@@ -108,11 +108,13 @@ public class PlayerMove : MonoBehaviour
             RideableHorse.TryHandleMountKey(this);
 
         float lookScale = PlayerShotgun.ViewFovScale(views == null || views.IsFirstPerson);
-        Vector2 look = Mouse.current.delta.ReadValue() * mouseSensitivity * lookScale * GameSettings.Sensitivity;
+        Vector2 look = CampfireBuild.Busy ? Vector2.zero :
+            Mouse.current.delta.ReadValue() * mouseSensitivity * lookScale * GameSettings.Sensitivity;
         if (GameSettings.InvertY)
             look.y = -look.y;
         Transform yawRoot = RideableHorse.Mounted != null ? RideableHorse.Mounted.transform : transform;
-        yawRoot.Rotate(0f, look.x, 0f);
+        if (RideableHorse.Mounted == null || !RideableHorse.Mounted.IsMounting)
+            yawRoot.Rotate(0f, look.x, 0f);
 
         bool firstPerson = views == null || views.IsFirstPerson;
         xRotation -= look.y;

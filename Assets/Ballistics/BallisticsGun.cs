@@ -19,6 +19,7 @@ namespace HuntingGame.Ballistics
             public bool active;
             public Vector3 position;
             public Vector3 velocity;
+            public float power;
             public float traveled;
             public float range;
             public Transform ignore;
@@ -106,6 +107,11 @@ namespace HuntingGame.Ballistics
             int pelletsToFire,
             Transform ignore)
         {
+            Fire(origin, forward, up, right, spread, range, pelletsToFire, ignore, 1f);
+        }
+
+        public void Fire(Vector3 origin, Vector3 forward, Vector3 up, Vector3 right, float spread, float range, int pelletsToFire, Transform ignore, float power)
+        {
             FireMarker.Begin();
             var shotHits = new HashSet<Animal>();
             int count = pelletsToFire < 1 ? 1 : pelletsToFire;
@@ -124,6 +130,7 @@ namespace HuntingGame.Ballistics
 
                 direction.Normalize();
                 Pellet pellet = TakePellet();
+                pellet.power = power;
                 pellet.active = true;
                 pellet.position = origin;
                 pellet.shotHits = shotHits;
@@ -199,7 +206,7 @@ namespace HuntingGame.Ballistics
                         continue;
                     }
                     Debug.DrawLine(pellet.position, hit.point, Color.green, 0.35f);
-                    Resolve(hit, direction, pellet.velocity.magnitude, pellet.shotHits);
+                    Resolve(hit, direction, pellet.velocity.magnitude, pellet.shotHits, pellet.power);
                     Stop(pellet);
                     continue;
                 }
@@ -214,7 +221,7 @@ namespace HuntingGame.Ballistics
             }
         }
 
-        void Resolve(RaycastHit hit, Vector3 direction, float speed, HashSet<Animal> shotHits)
+        void Resolve(RaycastHit hit, Vector3 direction, float speed, HashSet<Animal> shotHits, float power)
         {
             Villager villager = hit.collider.GetComponentInParent<Villager>();
             if (villager != null) { villager.Hurt(); return; }
@@ -227,7 +234,7 @@ namespace HuntingGame.Ballistics
                 {
                     bled = true;
                     heavy = animal.HeavyShot;
-                    animal.Hit(direction, hit.point, hit.normal);
+                    animal.Hit(direction, hit.point, hit.normal, power);
                     PushBody(animal, direction, speed);
                 }
             }
@@ -237,7 +244,7 @@ namespace HuntingGame.Ballistics
                 WoundPool.Current.Mark(hit.point, heavy);
             if (!bled && hit.collider.GetComponentInParent<Animal>() == null
                 && hit.collider.GetComponentInParent<AnimalCarcass>() == null)
-                impacts.Play(hit.point, hit.normal, false);
+                impacts.Play(hit.point, hit.normal, false, power);
         }
 
         static void PushBody(Animal animal, Vector3 direction, float speed)

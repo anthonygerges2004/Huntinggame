@@ -657,9 +657,9 @@ public class Animal : MonoBehaviour
         ApplyHit(shotDirection, point, Vector3.up, true);
     }
 
-    public void Hit(Vector3 shotDirection, Vector3 point, Vector3 normal)
+    public void Hit(Vector3 shotDirection, Vector3 point, Vector3 normal, float power = 1f)
     {
-        ApplyHit(shotDirection, point, normal, false);
+        ApplyHit(shotDirection, point, normal, false, power);
     }
 
     enum ShotPlace
@@ -670,7 +670,7 @@ public class Animal : MonoBehaviour
         Legs
     }
 
-    void ApplyHit(Vector3 shotDirection, Vector3 point, Vector3 normal, bool killingBlow)
+    void ApplyHit(Vector3 shotDirection, Vector3 point, Vector3 normal, bool killingBlow, float power = 1f)
     {
         if (dead || !present)
             return;
@@ -688,7 +688,7 @@ public class Animal : MonoBehaviour
             return;
         }
 
-        float amount = DamageFor(place);
+        float amount = DamageFor(place) * power;
         hideLeft -= amount;
         BeginWound(place, point);
 

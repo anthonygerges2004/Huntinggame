@@ -9,7 +9,7 @@ public class PlayerShotgun : MonoBehaviour
     public static bool IsEquipped => Instance != null && Instance.equipped;
     public static bool IsAiming => Instance != null && Instance.aimHeld;
     public static float Mount => Instance != null ? Instance.mount : 0f;
-    public static float RecoilKick => Instance != null ? Instance.recoil : 0f;
+    public static float RecoilKick => Instance != null ? Mathf.Clamp01(Instance.recoil * Instance.kickScale) : 0f;
     public static float PumpPull => Instance != null ? Instance.breakOpen : 0f;
     public static float ViewKick { get; private set; }
     public static float ViewRoll { get; private set; }
@@ -92,6 +92,9 @@ public class PlayerShotgun : MonoBehaviour
         public HuntWeapon id;
         public Transform view;
         public Transform hand;
+        public int rackLane;
+        public bool onPack;
+        public LineRenderer packStrap;
         public Transform leftGrip;
         public Transform viewLeftGrip;
         public GunReloadVisual viewReload;
@@ -122,11 +125,13 @@ public class PlayerShotgun : MonoBehaviour
     float follow;
     float kickScale = 1f;
     float rollSign = 1f;
+    float recoilAtTrigger;
     float gunClock = -1f;
     float gunFrom = 1f;
     float gunTo = 1f;
     float gunDur = 0.45f;
     bool gunHolster;
+    bool usesBackpackPose;
     bool hasPendingDraw;
     HuntWeapon pendingDraw;
     bool axeWanted;
@@ -274,13 +279,12 @@ public class PlayerShotgun : MonoBehaviour
         if (reloading)
             recoil = Mathf.MoveTowards(recoil, 0f, dt * 6f);
         else if (fireTime < rise)
-            recoil = Mathf.SmoothStep(0f, 1f, fireTime / rise);
+            recoil = Mathf.SmoothStep(recoilAtTrigger, 1f, fireTime / rise);
         else
         {
             float u = Mathf.Clamp01((fireTime - rise) / Mathf.Max(0.05f, window - rise));
-            float recover = Mathf.Exp(-u * 3.4f);
-            float settle = Mathf.Sin(u * Mathf.PI) * 0.14f * (1f - u);
-            recoil = Mathf.Clamp01(recover + settle);
+            float decay = (1f + 6f * u) * Mathf.Exp(-6f * u);
+            recoil = decay * (1f - u * u);
         }
 
         ApplyViewKick();
@@ -353,6 +357,24 @@ public class PlayerShotgun : MonoBehaviour
     /// <summary>True while the equipped gun fires for as long as the trigger is held.</summary>
     public bool IsAutomatic => equipped && active != null && active.auto;
 
+    // Relative game damage per trigger pull; automatic weapons trade impact for cadence.
+    static float ShotPower(HuntWeapon weapon) => weapon switch
+    {
+        HuntWeapon.SMG => 0.52f,
+        HuntWeapon.Pistol => 0.68f,
+        HuntWeapon.PatrolCarbine => 0.76f,
+        HuntWeapon.Carbine => 0.84f,
+        HuntWeapon.Scout => 0.92f,
+        HuntWeapon.SportingRifle => 1.00f,
+        HuntWeapon.Rifle => 1.10f,
+        HuntWeapon.Brush => 1.18f,
+        HuntWeapon.Sentinel => 1.26f,
+        HuntWeapon.Ridge => 1.35f,
+        HuntWeapon.Alpine => 1.44f,
+        HuntWeapon.Shotgun => 1.55f,
+        HuntWeapon.Sniper => 1.70f,
+        _ => 1f
+    };
     float WeaponKick()
     {
         if (active != null && active.auto)
@@ -478,7 +500,7 @@ public class PlayerShotgun : MonoBehaviour
         if (weapon != HuntWeapon.None &&
             ((int)weapon < 0 || (int)weapon >= built.Length || built[(int)weapon] == null
             || (!HuntProgress.WeaponUnlocked(weapon) && !(Inventory.Instance != null && Inventory.Instance.OwnsWeapon(weapon)))
-            || (Inventory.Instance != null && !Inventory.Instance.OwnsWeapon(weapon))))
+            || (Inventory.Instance != null && (Inventory.Instance.HotbarKeyFor(weapon) == 0 || RideableHorse.IsRiding))))
             return;
 
         if (active != null)
@@ -562,7 +584,7 @@ public class PlayerShotgun : MonoBehaviour
         gunHolster = true;
         gunFrom = GunPresent;
         gunTo = 0f;
-        gunDur = 0.3f;
+        gunDur = (active != null && active.id == HuntWeapon.Pistol ? 0.50f : 0.78f) * Mathf.Max(0.2f, gunFrom);
         gunClock = 0f;
     }
 
@@ -600,7 +622,7 @@ public class PlayerShotgun : MonoBehaviour
         {
             gunClock += dt;
             float along = Mathf.Clamp01(gunClock / Mathf.Max(0.05f, gunDur));
-            float eased = 1f - Mathf.Pow(1f - along, 3f);
+            float eased = Mathf.SmoothStep(0f, 1f, along);
             GunPresent = Mathf.Lerp(gunFrom, gunTo, eased);
             if (along >= 1f)
             {
@@ -713,8 +735,9 @@ public class PlayerShotgun : MonoBehaviour
         }
 
         fireTime = 0f;
-        recoil = 0f;
-        kickScale = WeaponKick();
+        recoilAtTrigger = Mathf.Max(recoil, 0.22f);
+        recoil = recoilAtTrigger;
+        kickScale = WeaponKick() * Mathf.Sqrt(ShotPower(active?.id ?? HuntWeapon.Shotgun));
         rollSign = Random.value < 0.5f ? -1f : 1f;
         DeerChallenge.CountShot();
         HuntFeedback.ShotFired();
@@ -756,7 +779,7 @@ public class PlayerShotgun : MonoBehaviour
             return;
 
         float spread = aimHeld ? spreadAngle * 0.28f : spreadAngle;
-        BallisticsGun.Current.Fire(origin, forward, up, right, spread, range, pellets, transform);
+        BallisticsGun.Current.Fire(origin, forward, up, right, spread, range, pellets, transform, ShotPower(active?.id ?? HuntWeapon.Shotgun));
     }
 
     void GetAim(out Vector3 origin, out Vector3 forward, out Vector3 up, out Vector3 right)
@@ -811,9 +834,10 @@ public class PlayerShotgun : MonoBehaviour
         }
         float kick = recoil * kickScale;
         bool shotgun = active != null && active.id == HuntWeapon.Shotgun;
-        pos += new Vector3(0.045f * rollSign, 0.07f, -0.18f) * kick;
+        // The stock travels back first; muzzle lift lingers as the hands settle.
+        pos += new Vector3(0.009f * rollSign, 0.018f, -0.115f) * (kick * recoil);
         pos += new Vector3(0f, -0.02f, -0.09f) * follow;
-        rot = Quaternion.Euler(-26f * kick, 5f * rollSign * kick, -7f * rollSign * kick) * rot;
+        rot = Quaternion.Euler(-14f * kick, 1.4f * rollSign * kick, -2f * rollSign * kick) * rot;
         DrawBlends(out float place, out float level);
         DrawHip(out Vector3 hipPos, out Quaternion hipRot);
         float plant = Mathf.Sin(Mathf.Clamp01((GunPresent - 0.75f) / 0.25f) * Mathf.PI);
@@ -887,6 +911,9 @@ public class PlayerShotgun : MonoBehaviour
         if (open > 0.001f)
             barrel = Quaternion.AngleAxis(16f * open, up) * barrel;
         DrawBlends(out float place, out float level);
+        // The visible humanoid carries the model around the shoulder. Give it the
+        // normal hand pose as its endpoint instead of also drawing from the hip.
+        if (usesBackpackPose) place = level = 1f;
         Vector3 hip = shotgun
             ? (right * 0.62f - up * 0.7f + fwd * 0.12f).normalized
             : (active != null && active.id == HuntWeapon.Sniper
@@ -1025,7 +1052,83 @@ public class PlayerShotgun : MonoBehaviour
                 continue;
             SetGunVisible(built[i].view, false);
             SetGunVisible(built[i].hand, false);
+            built[i].onPack = false;
         }
+    }
+
+    // Use the same third-person model in the hands and on the pack so its skin
+    // and moving parts follow it all the way through the handoff.
+    public void PoseBackpackGuns(Inventory bag, Vector3 chest, Quaternion torso)
+    {
+        if (built == null || bag == null) return;
+        usesBackpackPose = true;
+        bool visible = CameraViewSwitcher.Instance == null || !CameraViewSwitcher.Instance.IsFirstPerson;
+        int lane = 0;
+        for (int i = 0; i < Inventory.HotbarSize; i++)
+        {
+            Rig rig = RigFor(bag.HotbarGun(i));
+            if (rig == null) continue;
+            rig.rackLane = lane++;
+        }
+        for (int i = 1; i < built.Length; i++)
+        {
+            Rig rig = built[i];
+            if (rig == null) continue;
+            bool stowed = visible && rig != active && bag.HotbarKeyFor(rig.id) > 0;
+            if (gunHolster && active != null && rig.rackLane == active.rackLane) stowed = false;
+            if (rig.packStrap != null) rig.packStrap.enabled = stowed;
+            if (rig != active && (stowed != rig.onPack || stowed != rig.hand.gameObject.activeSelf))
+                SetGunVisible(rig.hand, stowed);
+            rig.onPack = stowed;
+            if (!stowed && !(visible && rig == active && gunClock >= 0f && rig.hand.gameObject.activeSelf)) continue;
+
+            // Outside lanes angle away from the head. The middle gun lies flat against the pack.
+            float side = rig.rackLane == 0 ? 1f : rig.rackLane == 1 ? -1f : 0f;
+            Vector3 barrel = new Vector3(side * 0.19f, 1f, 0.04f);
+            Quaternion rackRotation = torso * Quaternion.LookRotation(barrel, Vector3.back);
+            Vector3 center = chest + torso * new Vector3(side * 0.205f, -0.12f, side == 0f ? -0.37f : -0.29f);
+            Vector3 localCenter = (rig.stock + rig.muzzle) * (0.5f * rig.scale);
+            Vector3 rackPosition = center - rackRotation * localCenter;
+            if (stowed)
+            {
+                rig.hand.SetPositionAndRotation(rackPosition, rackRotation);
+                WeaponHold.SetWorldScale(rig.hand, rig.scale);
+                FitPackStrap(rig, center, torso, side);
+                continue;
+            }
+            float transfer = PackTransfer;
+            float arc = Mathf.Sin(Mathf.PI * transfer);
+            Vector3 clearance = torso * new Vector3((side < 0f ? -1f : 1f) * 0.32f, 0.28f, 0.04f);
+            rig.hand.SetPositionAndRotation(Vector3.Lerp(rig.hand.position, rackPosition, transfer) + clearance * arc,
+                Quaternion.Slerp(rig.hand.rotation, rackRotation, transfer));
+        }
+    }
+
+    public float PackTransfer => gunClock >= 0f && active != null
+        ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 1f, GunPresent)) : 0f;
+    public bool LeftPackLane => active != null && active.rackLane == 1;
+
+    void FitPackStrap(Rig rig, Vector3 center, Quaternion torso, float side)
+    {
+        if (rig.packStrap == null)
+        {
+            var strap = new GameObject("Backpack equipment strap");
+            strap.layer = rig.hand.gameObject.layer;
+            strap.transform.SetParent(transform, false);
+            rig.packStrap = strap.AddComponent<LineRenderer>();
+            rig.packStrap.sharedMaterial = MeshForge.Lit("Pack webbing", new Color(0.18f, 0.16f, 0.12f), 0.12f);
+            rig.packStrap.startWidth = rig.packStrap.endWidth = 0.029f;
+            rig.packStrap.numCornerVertices = 2;
+            rig.packStrap.positionCount = 4;
+        }
+        // The ends disappear into the canvas on either side of the model.
+        Vector3 across = torso * Vector3.right;
+        Vector3 back = torso * Vector3.back;
+        center += torso * Vector3.down * (rig.id == HuntWeapon.Pistol ? 0.015f : 0.075f);
+        rig.packStrap.SetPosition(0, center - across * 0.07f - back * 0.085f - across * (side * 0.025f));
+        rig.packStrap.SetPosition(1, center - across * 0.045f + back * 0.045f);
+        rig.packStrap.SetPosition(2, center + across * 0.045f + back * 0.045f);
+        rig.packStrap.SetPosition(3, center + across * 0.07f - back * 0.085f - across * (side * 0.025f));
     }
 
     string ShotLine()

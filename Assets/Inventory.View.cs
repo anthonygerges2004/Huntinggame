@@ -618,6 +618,12 @@ public partial class Inventory
             }
         }
 
+        if (!CanSwapLoadout(index, target >= 0 ? target : Mathf.Max(0, selectedHotbar)))
+        {
+            target = selectedHotbar >= 0 && HotbarGun(selectedHotbar) != HuntWeapon.None ? selectedHotbar : -1;
+            for (int i = 0; i < GridColumns && target < 0; i++)
+                if (HotbarGun(i) != HuntWeapon.None) target = i;
+        }
         if (target < 0)
             target = selectedHotbar >= 0 ? selectedHotbar : 0;
 
@@ -1009,7 +1015,7 @@ public partial class Inventory
     void BuildGrid(RectTransform win)
     {
         const float left = 36f;
-        SectionLabel(win, "HOTBAR", new Vector2(left, -108f));
+        SectionLabel(win, "HOTBAR  ·  UP TO 3 GUNS", new Vector2(left, -108f));
         SectionLabel(win, "STORAGE", new Vector2(left, -108f - 18f - GridSlot - 16f));
 
         for (int i = 0; i < SlotCount; i++)

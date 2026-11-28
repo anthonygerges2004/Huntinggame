@@ -153,6 +153,9 @@ public partial class Inventory : MonoBehaviour
     public int maxStackSize = 64;
 
     const int GridColumns = 5;
+    public const int HotbarSize = GridColumns;
+    public const int MaxCarriedGuns = 3;
+    bool loadoutChecked;
     const int GridRows = 5;
     const int SlotCount = GridColumns * GridRows;
 
@@ -246,6 +249,11 @@ public partial class Inventory : MonoBehaviour
 
     void Update()
     {
+        if (!loadoutChecked)
+        {
+            NormalizeCarriedGuns();
+            loadoutChecked = true;
+        }
         if (heldNotices.Count > 0 && !IntroCutscene.Playing && Time.time >= nextHeldNotice)
         {
             string held = heldNotices[0];
@@ -583,6 +591,7 @@ public partial class Inventory : MonoBehaviour
             }
         }
 
+        int firstEmpty = IsWeapon(kind) && CarriedGunCount >= MaxCarriedGuns ? GridColumns : 0;
         for (int i = 0; i < slots.Length && remaining > 0; i++)
         {
             if (slots[i].count <= 0 || !CanStack(slots[i], incoming) || slots[i].count >= cap)
@@ -593,9 +602,9 @@ public partial class Inventory : MonoBehaviour
             remaining -= add;
         }
 
-        for (int i = 0; i < slots.Length && remaining > 0; i++)
+        for (int i = firstEmpty; i < slots.Length && remaining > 0; i++)
         {
-            if (slots[i].count > 0)
+            if (slots[i].count > 0 || (dragging && i == dragFromIndex))
                 continue;
 
             int add = Mathf.Min(cap, remaining);
@@ -718,19 +727,69 @@ public partial class Inventory : MonoBehaviour
         if (weapon == HuntWeapon.None)
             return 0;
 
-        for (int i = 0; i < slots.Length; i++)
-        {
-            if (slots[i].count > 0 && ToWeapon(slots[i].kind) == weapon)
-                return i < GridColumns ? i + 1 : 0;
-        }
+        for (int i = 0; i < GridColumns; i++)
+            if (HotbarGun(i) == weapon) return i + 1;
 
         return 0;
     }
+
+    Slot ItemAt(int index) => dragging && index == dragFromIndex ? draggedSlot : slots[index];
+
+    public HuntWeapon HotbarGun(int index)
+    {
+        if (index < 0 || index >= GridColumns) return HuntWeapon.None;
+        Slot slot = ItemAt(index);
+        return slot.count > 0 ? ToWeapon(slot.kind) : HuntWeapon.None;
+    }
+
+    public int CarriedGunCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < GridColumns; i++)
+                if (HotbarGun(i) != HuntWeapon.None) count++;
+            return count;
+        }
+    }
+
+    void NormalizeCarriedGuns()
+    {
+        bool changed = false;
+        for (int i = GridColumns - 1; i >= 0 && CarriedGunCount > MaxCarriedGuns; i--)
+        {
+            if (i == selectedHotbar || HotbarGun(i) == HuntWeapon.None) continue;
+            int target = System.Array.FindIndex(slots, GridColumns, slot => slot.count == 0);
+            if (target < 0) target = System.Array.FindIndex(slots, GridColumns, slot => !IsWeapon(slot.kind));
+            if (target < 0) break;
+            (slots[i], slots[target]) = (slots[target], slots[i]);
+            changed = true;
+        }
+        if (changed) ApplySelectedWeapon(false);
+    }
+
+    bool CanSwapLoadout(int a, int b)
+    {
+        if ((a < GridColumns) == (b < GridColumns)) return true;
+        int bar = a < GridColumns ? a : b;
+        Slot incoming = ItemAt(a < GridColumns ? b : a);
+        return incoming.count == 0 || !IsWeapon(incoming.kind) || HotbarGun(bar) != HuntWeapon.None
+            || CarriedGunCount < MaxCarriedGuns;
+    }
+
+    const string GunLimitNotice = "Three guns are ready. Swap with a gun on the hotbar.";
 
     void PlaceDraggedIntoSlot(int target)
     {
         if (!dragging || target < 0 || target >= slots.Length)
             return;
+
+        if (!CanSwapLoadout(dragFromIndex, target))
+        {
+            ReturnDraggedToSource();
+            ShowNotice(GunLimitNotice);
+            return;
+        }
 
         if (target == dragFromIndex)
         {
@@ -895,7 +954,7 @@ public partial class Inventory : MonoBehaviour
     {
         HuntWeapon weapon = HuntWeapon.None;
         string line = "Empty hands.";
-        if (selectedHotbar >= 0 && selectedHotbar < slots.Length && slots[selectedHotbar].count > 0)
+        if (selectedHotbar >= 0 && selectedHotbar < GridColumns && slots[selectedHotbar].count > 0)
         {
             ItemKind kind = slots[selectedHotbar].kind;
             weapon = ToWeapon(kind);
@@ -907,6 +966,11 @@ public partial class Inventory : MonoBehaviour
                 line = weapon == HuntWeapon.None ? ItemShortName(kind) : WeaponNotice(weapon);
         }
 
+        if (RideableHorse.IsRiding && weapon != HuntWeapon.None)
+        {
+            weapon = HuntWeapon.None;
+            line = "Gun secured on the backpack.";
+        }
         if (CarcassBackCarry.IsCarrying)
         {
             weapon = HuntWeapon.None;
@@ -924,40 +988,32 @@ public partial class Inventory : MonoBehaviour
         if (Keyboard.current == null || dragging || BirdChallenge.Active || WoodBuilder.IsBuilding || NearTrader() || CastleShop.BlockingHotbar())
             return;
 
-        // With the bag open, 1-5 over a slot puts that item on the key instead of selecting it.
+        int key = -1;
+        if (Keyboard.current.digit1Key.wasPressedThisFrame) key = 0;
+        else if (Keyboard.current.digit2Key.wasPressedThisFrame) key = 1;
+        else if (Keyboard.current.digit3Key.wasPressedThisFrame) key = 2;
+        else if (Keyboard.current.digit4Key.wasPressedThisFrame) key = 3;
+        else if (Keyboard.current.digit5Key.wasPressedThisFrame) key = 4;
+        if (key < 0) return;
+
         if (inventoryOpen && hoverIndex >= 0)
         {
-            int key = -1;
-            if (Keyboard.current.digit1Key.wasPressedThisFrame) key = 0;
-            else if (Keyboard.current.digit2Key.wasPressedThisFrame) key = 1;
-            else if (Keyboard.current.digit3Key.wasPressedThisFrame) key = 2;
-            else if (Keyboard.current.digit4Key.wasPressedThisFrame) key = 3;
-            else if (Keyboard.current.digit5Key.wasPressedThisFrame) key = 4;
-            if (key >= 0)
+            if (!CanSwapLoadout(hoverIndex, key))
             {
-                if (key != hoverIndex)
-                {
-                    Slot moved = slots[hoverIndex];
-                    slots[hoverIndex] = slots[key];
-                    slots[key] = moved;
-                    RecalculatePublicCounts();
-                    ApplySelectedWeapon(false);
-                }
-                detailIndex = key;
+                ShowNotice(GunLimitNotice);
                 return;
             }
+            if (key != hoverIndex)
+            {
+                (slots[key], slots[hoverIndex]) = (slots[hoverIndex], slots[key]);
+                RecalculatePublicCounts();
+                ApplySelectedWeapon(false);
+            }
+            detailIndex = key;
+            return;
         }
-
-        if (Keyboard.current.digit1Key.wasPressedThisFrame)
-            SelectHotbar(0, true);
-        else if (Keyboard.current.digit2Key.wasPressedThisFrame)
-            SelectHotbar(1, true);
-        else if (Keyboard.current.digit3Key.wasPressedThisFrame)
-            SelectHotbar(2, true);
-        else if (Keyboard.current.digit4Key.wasPressedThisFrame)
-            SelectHotbar(3, true);
-        else if (Keyboard.current.digit5Key.wasPressedThisFrame)
-            SelectHotbar(4, true);
+        bool stow = !inventoryOpen && key == selectedHotbar && HotbarGun(key) != HuntWeapon.None;
+        SelectHotbar(stow ? -1 : key, true);
     }
 
     public bool BuyLighter()
@@ -1013,8 +1069,8 @@ public partial class Inventory : MonoBehaviour
 
     public bool OwnsWeapon(HuntWeapon weapon)
     {
-        if (weapon == HuntWeapon.None)
-            return false;
+        if (weapon == HuntWeapon.None) return false;
+        if (dragging && ToWeapon(draggedSlot.kind) == weapon) return true;
 
         for (int i = 0; i < slots.Length; i++)
         {

@@ -146,6 +146,7 @@ namespace HuntingGame.Senses
             public float rifle;
             public float sniper;
             public bool loadedButOutOfReach;
+            public bool loadedButPoorFit;
         }
 
         public static Choice Choose(Sample sample)
@@ -203,19 +204,23 @@ namespace HuntingGame.Senses
                 weapon = sample.equipped;
 
             bool loaded = shotgunAmmo > 0f || rifleAmmo > 0f || sniperAmmo > 0f;
+            bool inRange = (shotgunAmmo > 0f && distance <= shotgunRange)
+                || (rifleAmmo > 0f && distance <= rifleRange)
+                || (sniperAmmo > 0f && distance <= sniperRange);
             return new Choice
             {
                 weapon = weapon,
                 shotgun = shotgun,
                 rifle = rifle,
                 sniper = sniper,
-                loadedButOutOfReach = weapon == HuntWeapon.None && loaded
+                loadedButOutOfReach = weapon == HuntWeapon.None && loaded && !inRange,
+                loadedButPoorFit = weapon == HuntWeapon.None && inRange
             };
         }
 
         static void Consider(float score, HuntWeapon id, ref float best, ref HuntWeapon weapon)
         {
-            if (score <= best)
+            if (score < best || (score == best && weapon != HuntWeapon.None))
                 return;
 
             best = score;

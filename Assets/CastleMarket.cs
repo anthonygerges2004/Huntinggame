@@ -356,7 +356,7 @@ public class CastleShop : MonoBehaviour
     bool numberKeys, hasRoom, entered;
     GameObject shopDoor;
     HorseTackShop saddler;
-    bool skinShop, rifleRack;
+    bool skinShop, rifleRack, packShop;
     HuntWeapon skinWeapon = HuntWeapon.Pistol;
     public Villager Keeper { get; set; }
     Villager lighterKeeper => ShopKind == Kind.Guns ? Keeper : null;
@@ -636,6 +636,14 @@ public class CastleShop : MonoBehaviour
 
     void TickClothes()
     {
+        if (Keyboard.current.backquoteKey.wasPressedThisFrame) { packShop = !packShop; return; }
+        if (packShop)
+        {
+            for (int i = 0; i < Inventory.PackFinishes.Length; i++)
+                if (Keyboard.current[TailorStock[i].key].wasPressedThisFrame)
+                    Inventory.Instance?.SelectPackFinish(i, FreeMarket);
+            return;
+        }
         for (int i = 0; i < TailorStock.Length; i++)
             if (Keyboard.current[TailorStock[i].key].wasPressedThisFrame)
             {
@@ -1051,15 +1059,30 @@ public class CastleShop : MonoBehaviour
 
         if (ShopKind == Kind.Clothes)
         {
-            var lines = new string[TailorStock.Length];
+            if (packShop)
+            {
+                var packs = new string[Inventory.PackFinishes.Length + 1];
+                var bag = Inventory.Instance;
+                for (int i = 0; i < Inventory.PackFinishes.Length; i++)
+                {
+                    var finish = Inventory.PackFinishes[i];
+                    string price = bag != null && bag.PackFinish == i ? "Equipped" :
+                        bag != null && bag.OwnsPackFinish(i) ? "Owned · equip" : Tag(finish.price);
+                    packs[i] = (i + 1) + "  " + finish.name + " backpack   " + price;
+                }
+                packs[packs.Length - 1] = "`  Back to clothing";
+                return packs;
+            }
+            var lines = new string[TailorStock.Length + 1];
             SurvivalStats wearer = SurvivalStats.Current;
-            for (int i = 0; i < lines.Length; i++)
+            for (int i = 0; i < TailorStock.Length; i++)
             {
                 var item = TailorStock[i];
                 string action = wearer != null && wearer.Wears(item.piece) ? "Worn · take off" :
                     wearer != null && wearer.Owns(item.piece) ? "Owned · equip" : Tag(ClothesPrice[i % ClothesPrice.Length]);
                 lines[i] = ((i + 1) % 10) + "  " + item.name + "   " + action;
             }
+            lines[lines.Length - 1] = "`  Backpack skins";
             return lines;
         }
 

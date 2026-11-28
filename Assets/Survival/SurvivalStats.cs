@@ -95,9 +95,8 @@ namespace HuntingGame.Survival
         {
             SurvivalFatigueFuzzy.Result target = SurvivalFatigueFuzzy.Evaluate(food, water, warmth, wet);
             float fatigue = Poisoned ? Mathf.Max(0.5f, target.fatigue) : target.fatigue;
-            float response = fatigue > Fatigue01 ? settings.fatigueBuildSeconds : settings.fatigueRecoverySeconds;
-            Fatigue01 = SurvivalFatigueFuzzy.Approach(Fatigue01, fatigue, dt, response);
-            Shiver01 = SurvivalFatigueFuzzy.Approach(Shiver01, target.shiver, dt, response);
+            Fatigue01 = SurvivalFatigueFuzzy.Approach(Fatigue01, fatigue, dt, settings.fatigueBuildSeconds, settings.fatigueRecoverySeconds);
+            Shiver01 = SurvivalFatigueFuzzy.Approach(Shiver01, target.shiver, dt, settings.fatigueBuildSeconds, settings.fatigueRecoverySeconds);
         }
         void Awake()
         {
@@ -435,6 +434,9 @@ namespace HuntingGame.Survival
             return new Result { fatigue = weights > 0f ? Clamp(sum / weights) : 0f,
                 shiver = cold * (0.65f + 0.35f * wet) };
         }
+
+        public static float Approach(float current, float target, float dt, float buildSeconds, float recoverySeconds)
+            => Approach(current, target, dt, target > current ? buildSeconds : recoverySeconds);
 
         public static float Approach(float current, float target, float dt, float seconds)
         {

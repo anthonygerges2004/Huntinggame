@@ -148,6 +148,18 @@ public class PlayerBodyAnimation : MonoBehaviour
         Instance.throwTime = -1f;
     }
 
+    public Vector3 PlaceCampfireHand(Vector3 target, float weight)
+    {
+        if (rightHand == null) return target;
+        CarcassBackCarry.SolveArm(rightArm, rightForeArm, rightHand, target, transform.right - transform.up, weight);
+        return rightHand.position;
+    }
+
+    public static void EndLightFire()
+    {
+        if (Instance != null) Instance.lightTime = -1f;
+    }
+
     public static bool IsActing()
     {
         return Instance != null && (Instance.chopTime >= 0f || Instance.throwTime >= 0f || Instance.lightTime >= 0f);
@@ -185,6 +197,14 @@ public class PlayerBodyAnimation : MonoBehaviour
             localVelocity = transform.InverseTransformDirection(new Vector3(velocity.x, 0f, velocity.z));
             grounded = controller.isGrounded;
         }
+        RideableHorse horse = RideableHorse.Mounted;
+        bool riding = horse != null;
+        if (riding)
+        {
+            planar = horse.ApproachSpeed;
+            localVelocity = Vector3.forward * planar;
+            grounded = true;
+        }
         if (planar > 0.12f)
             moveDirection = Vector3.Lerp(moveDirection, localVelocity / planar, 1f - Mathf.Exp(-12f * dt));
 
@@ -203,8 +223,6 @@ public class PlayerBodyAnimation : MonoBehaviour
 
         speedBlend = Mathf.MoveTowards(speedBlend, speedParam, dt * 5f);
         airBlend = Mathf.MoveTowards(airBlend, grounded ? 0f : 1f, dt * 6f);
-
-        bool riding = RideableHorse.IsRiding;
 
         float idleW;
         float walkW;
@@ -294,31 +312,41 @@ public class PlayerBodyAnimation : MonoBehaviour
             hangR += 6f * crouchBlend;
         }
 
-        if (riding)
+        if (riding && horse.MountProgress > 0f)
         {
-            RideableHorse horse = RideableHorse.Mounted;
+            float p = horse.MountProgress;
+            float gather = Ease(p / 0.28f);
+            float step = Ease(Mathf.InverseLerp(0.04f, 0.30f, p));
+            float swingOver = Ease(Mathf.InverseLerp(0.30f, 0.74f, p));
+            float arc = Mathf.Sin(swingOver * Mathf.PI);
+            float brace = gather * (1f - Ease(Mathf.InverseLerp(0.62f, 1f, p)));
             float gallop = horse.GallopBlend;
             float sway = horse.WalkBlend * Mathf.Sin(horse.StrideAngle);
             float reach = gallop * Mathf.Sin(horse.StrideAngle);
             float compress = gallop * -Mathf.Cos(2f * horse.StrideAngle);
-            idleW = 0f;
-            walkW = 0f;
-            runW = 0f;
-            leftThigh = 56f + 9f * gallop + 4f * compress + 2f * sway;
-            rightThigh = 56f + 9f * gallop + 4f * compress - 2f * sway;
-            leftThighRoll = -28f;
-            rightThighRoll = 28f;
-            leftKnee = -72f - 11f * gallop - 8f * compress - 2f * sway;
-            rightKnee = -72f - 11f * gallop - 8f * compress + 2f * sway;
-            leftArmPitch = rightArmPitch = -22f - 9f * gallop - 4f * reach;
-            leftElbow = rightElbow = 60f - 5f * gallop - 6f * reach;
-            hangL = 84f;
-            hangR = -84f;
-            spinePitch = 5f + 12f * gallop + 4f * reach;
-            spineTwist = -2f * sway;
-            hipYaw = 3f * sway;
-            hipRoll = 2.5f * sway;
-            hipBob = 0f;
+            bool fromLeft = horse.MountSide < 0f;
+            float leftWeight = fromLeft ? step : swingOver;
+            float rightWeight = fromLeft ? swingOver : step;
+            float thigh = 56f + 9f * gallop + 4f * compress;
+            float knee = -72f - 11f * gallop - 8f * compress;
+            leftThigh = Mathf.Lerp(leftThigh, thigh + 2f * sway, leftWeight) - (fromLeft ? 0f : 34f * arc);
+            rightThigh = Mathf.Lerp(rightThigh, thigh - 2f * sway, rightWeight) - (fromLeft ? 34f * arc : 0f);
+            leftThighRoll = Mathf.Lerp(leftThighRoll, -28f, leftWeight) - (fromLeft ? 0f : 42f * arc);
+            rightThighRoll = Mathf.Lerp(rightThighRoll, 28f, rightWeight) + (fromLeft ? 42f * arc : 0f);
+            leftKnee = Mathf.Lerp(leftKnee, knee - 2f * sway, leftWeight) - (fromLeft ? 0f : 40f * arc);
+            rightKnee = Mathf.Lerp(rightKnee, knee + 2f * sway, rightWeight) - (fromLeft ? 40f * arc : 0f);
+            leftArmPitch = Mathf.Lerp(leftArmPitch, -22f - 9f * gallop - 4f * reach - 18f * brace, gather);
+            rightArmPitch = Mathf.Lerp(rightArmPitch, -22f - 9f * gallop - 4f * reach - 18f * brace, gather);
+            leftElbow = Mathf.Lerp(leftElbow, 60f - 5f * gallop - 6f * reach, gather);
+            rightElbow = Mathf.Lerp(rightElbow, 60f - 5f * gallop - 6f * reach, gather);
+            hangL = Mathf.Lerp(hangL, 84f, gather);
+            hangR = Mathf.Lerp(hangR, -84f, gather);
+            spinePitch = Mathf.Lerp(spinePitch, 5f + 12f * gallop + 4f * reach + 16f * brace, gather);
+            spineTwist = Mathf.Lerp(spineTwist, -2f * sway + horse.MountSide * 13f * brace, gather);
+            hipYaw = Mathf.Lerp(hipYaw, 3f * sway, gather);
+            hipRoll = Mathf.Lerp(hipRoll, 2.5f * sway - 8f * horse.TurnLean + horse.MountSide * 11f * brace, gather);
+            hipBob *= 1f - gather;
+            idleW *= 1f - gather;
         }
 
         if (airBlend > 0.01f && !riding)
@@ -493,6 +521,24 @@ public class PlayerBodyAnimation : MonoBehaviour
             actionLean *= 0.45f;
             actionSpineYaw *= 0.65f;
         }
+        else if (CampfireBuild.Active != null)
+        {
+            acting = true;
+            float kneel = CampfireBuild.Active.Kneel;
+            // Tuck the working knee low; keep the other knee forward to brace the free hand.
+            actionLeftThigh = 83f * kneel;
+            actionRightThigh = 35f * kneel;
+            leftKnee = Mathf.Lerp(leftKnee, -109f, kneel);
+            rightKnee = Mathf.Lerp(rightKnee, -132f, kneel);
+            actionLean = 35f * kneel;
+            actionSpineYaw = -5f * kneel;
+            actionHangL = Mathf.Lerp(hangL, 9f, kneel);
+            actionPitchL = Mathf.Lerp(leftArmPitch, 32f, kneel);
+            actionElbowL = Mathf.Lerp(leftElbow, 24f, kneel);
+            actionHang = Mathf.Lerp(hangR, -14f, kneel);
+            actionPitch = Mathf.Lerp(rightArmPitch, 43f, kneel);
+            actionElbow = Mathf.Lerp(rightElbow, 48f, kneel);
+        }
         else if (lightTime >= 0f)
         {
             acting = true;
@@ -577,7 +623,8 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(spine, spineRot, spinePitch, spineTwist + (acting ? actionYaw * 0.4f : 0f), 0f);
         Pose(spine1, spine1Rot, spinePitch * 0.45f, spineTwist * 0.5f, 0f);
         Pose(spine2, spine2Rot, 6f + spinePitch * 0.2f, spineTwist * 0.25f, 0f);
-        Pose(neck, neckRot, riding ? -spinePitch : 8f, 0f, 0f);
+        float ridingWeight = riding ? Ease(horse.MountProgress / 0.35f) : 0f;
+        Pose(neck, neckRot, Mathf.Lerp(8f, -spinePitch, ridingWeight), 0f, 0f);
         // Legs point down in the bind pose, opposite the torso. Their pitch must be
         // reversed so crouching brings knees forward and heels back rather than bending backwards.
         Pose(leftUpLeg, leftUpLegRot, -leftThigh, 0f, leftThighRoll);
@@ -585,12 +632,12 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(leftLeg, leftLegRot, -leftKnee, 0f, 0f);
         Pose(rightLeg, rightLegRot, -rightKnee, 0f, 0f);
         // A rider keeps the heel low as the knee absorbs the stride.
-        float leftAnkle = riding ? leftThigh + leftKnee - 5f : leftThigh * 0.35f + leftKnee * 0.15f;
-        float rightAnkle = riding ? rightThigh + rightKnee - 5f : rightThigh * 0.35f + rightKnee * 0.15f;
+        float leftAnkle = Mathf.Lerp(leftThigh * 0.35f + leftKnee * 0.15f, leftThigh + leftKnee - 5f, ridingWeight);
+        float rightAnkle = Mathf.Lerp(rightThigh * 0.35f + rightKnee * 0.15f, rightThigh + rightKnee - 5f, ridingWeight);
         Pose(leftFoot, leftFootRot, leftAnkle, 0f, -leftThighRoll * 0.7f);
         Pose(rightFoot, rightFootRot, rightAnkle, 0f, -rightThighRoll * 0.7f);
         PoseArmsAndHands(hangL, hangR, leftArmPitch, rightArmPitch, leftElbow, rightElbow,
-            acting ? actionYaw : 0f, holdingAxe || holdingShotgun || holdingRod,
+            acting ? actionYaw : 0f, holdingAxe || holdingShotgun || holdingRod || CampfireBuild.Busy,
             holdingAxe && (!acting || throwTime >= 0f), holdingShotgun && !acting,
             shotgunMount, shotgunRecoil, shotgunPump);
     }
@@ -759,7 +806,10 @@ public class PlayerBodyAnimation : MonoBehaviour
         AimBone(rightHand, rightHandRot, rightFingerDir, rightPalm);
 
         CurlFingers(leftFingers, leftFingerBind, restFingerEuler);
-        CurlFingers(rightFingers, rightFingerBind, gripRight ? gripFingerEuler : restFingerEuler);
+        if (CampfireBuild.Active != null)
+            CurlFingers(rightFingers, rightFingerBind, gripFingerEuler, restFingerEuler, CampfireBuild.Active.Grip);
+        else
+            CurlFingers(rightFingers, rightFingerBind, gripRight ? gripFingerEuler : restFingerEuler);
     }
 
     void ChopWeights(out float lift, out float drive, out float release)
@@ -798,7 +848,8 @@ public class PlayerBodyAnimation : MonoBehaviour
         bone.localRotation = Quaternion.Inverse(bone.parent.rotation) * hungWorld;
     }
 
-    static void CurlFingers(Transform[] bones, Quaternion[] bind, Vector3[] eulers)
+    static void CurlFingers(Transform[] bones, Quaternion[] bind, Vector3[] eulers,
+        Vector3[] from = null, float weight = 1f)
     {
         if (bones == null)
             return;
@@ -807,7 +858,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         {
             if (bones[i] == null)
                 continue;
-            Vector3 e = eulers[i];
+            Vector3 e = from == null ? eulers[i] : Vector3.Lerp(from[i], eulers[i], weight);
             bones[i].localRotation = bind[i] * Quaternion.Euler(e.x, e.y, e.z);
         }
     }

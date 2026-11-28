@@ -9,6 +9,18 @@ public class DeerThreatFuzzyTests
     const float Edge = 0.766f;
 
     [Test]
+    public void DayCounterRolloverDoesNotChangeAClearSighting()
+    {
+        var look = new DeerThreatFuzzy.Sample { distance = 18f, sightRange = Sight,
+            viewDot = 1f, viewEdgeDot = Edge, timeOfDay = 0.9999f };
+        float before = DeerThreatFuzzy.Evaluate(look);
+        look.timeOfDay = 0f;
+        Assert.AreEqual(before, DeerThreatFuzzy.Evaluate(look), 0.0001f);
+        look.timeOfDay = 0.74f;
+        Assert.Greater(DeerThreatFuzzy.Evaluate(look), before);
+    }
+
+    [Test]
     public void CloseAndUpwind_IsHighEvenWhenQuiet()
     {
         float threat = DeerThreatFuzzy.Evaluate(new DeerThreatFuzzy.Sample

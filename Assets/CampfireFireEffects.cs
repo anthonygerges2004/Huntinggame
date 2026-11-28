@@ -7,6 +7,8 @@ public class CampfireFireEffects : MonoBehaviour
     float baseIntensity = 2.4f;
     float baseRange = 8f;
     float noiseSeed;
+    float ignitionTime;
+    Transform flames;
     static Texture2D softParticleTex;
     static Texture2D softSmokeTex;
 
@@ -29,15 +31,19 @@ public class CampfireFireEffects : MonoBehaviour
         noiseSeed = Random.Range(0f, 100f);
 
         fireLight.color = new Color(1f, 0.52f, 0.18f);
-        fireLight.intensity = baseIntensity;
-        fireLight.range = baseRange;
+        ignitionTime = Time.time;
+        fireLight.intensity = baseIntensity * 0.08f;
+        fireLight.range = baseRange * 0.24f;
         fireLight.shadows = LightShadows.None;
 
-        if (transform.Find("Flames") != null)
+        flames = transform.Find("Flames");
+        if (flames != null)
             return;
 
         BuildLogRing();
         CreateFlames(transform);
+        flames = transform.Find("Flames");
+        if (flames != null) flames.localScale = Vector3.one * 0.18f;
         CreateSmoke(transform);
         CreateEmbers(transform);
     }
@@ -51,8 +57,10 @@ public class CampfireFireEffects : MonoBehaviour
         float slow = Mathf.PerlinNoise(t * 4f, noiseSeed);
         float fast = Mathf.PerlinNoise(t * 11f, noiseSeed + 2.7f);
         float flicker = 0.82f + slow * 0.28f + fast * 0.12f;
-        fireLight.intensity = baseIntensity * flicker;
-        fireLight.range = baseRange * (0.94f + slow * 0.08f);
+        float growth = Mathf.SmoothStep(0f, 1f, (t - ignitionTime) / 2.2f);
+        if (flames != null) flames.localScale = Vector3.one * Mathf.Lerp(0.18f, 1f, growth);
+        fireLight.intensity = baseIntensity * flicker * Mathf.Lerp(0.08f, 1f, growth);
+        fireLight.range = baseRange * (0.94f + slow * 0.08f) * Mathf.Lerp(0.24f, 1f, growth);
 
         float hueShift = (fast - 0.5f) * 0.06f;
         fireLight.color = new Color(1f, 0.48f + hueShift, 0.14f + hueShift * 0.5f);

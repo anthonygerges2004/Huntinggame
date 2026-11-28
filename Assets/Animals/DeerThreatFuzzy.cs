@@ -98,7 +98,8 @@ namespace HuntingGame.Senses
             time = Mathf.Repeat(time, 1f);
             return new Daylight
             {
-                dusk = Mathf.Max(RampDown(time, 0.02f, 0.12f), Trap(time, 0.34f, 0.46f, 0.52f, 0.62f)),
+                // The world clock puts sunset at 0.5 and sunrise at 0.7.
+                dusk = Mathf.Max(Trap(time, 0.68f, 0.70f, 0.74f, 0.84f), Trap(time, 0.34f, 0.46f, 0.52f, 0.62f)),
                 night = Trap(time, 0.5f, 0.58f, 0.68f, 0.78f)
             };
         }
@@ -114,22 +115,5 @@ namespace HuntingGame.Senses
             return (d - x) / Mathf.Max(0.0001f, d - c);
         }
 
-        static float RampUp(float x, float a, float b)
-        {
-            if (x <= a)
-                return 0f;
-            if (x >= b)
-                return 1f;
-            return (x - a) / Mathf.Max(0.0001f, b - a);
-        }
-
-        static float RampDown(float x, float a, float b)
-        {
-            if (x <= a)
-                return 1f;
-            if (x >= b)
-                return 0f;
-            return (b - x) / Mathf.Max(0.0001f, b - a);
-        }
     }
 }

@@ -379,6 +379,9 @@ public partial class GameHUD
                 ? shopIconsWanted[items[n].index] : ItemIcons.ShopPicture(label);
             row.picture.texture = tex;
             row.picture.color = Color.white;
+            if (label.EndsWith(" backpack"))
+                foreach (var finish in Inventory.PackFinishes)
+                    if (label == finish.name + " backpack") row.picture.color = finish.tint;
             if (detail.Length > 0 && label.EndsWith("skin"))
                 for (int skin = 1; skin < GunSkins.Count; skin++)
                     if (label.StartsWith(GunSkins.Name(skin))) row.picture.color = GunSkins.Tint(skin);

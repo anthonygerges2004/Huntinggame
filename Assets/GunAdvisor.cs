@@ -56,11 +56,10 @@ public class GunAdvisor : MonoBehaviour
             return "";
 
         PlayerShotgun guns = PlayerShotgun.Instance;
-        if (!guns.TryRounds(HuntWeapon.Shotgun, out int shotgunRounds, out int shotgunMag, out float shotgunRange))
-            return "";
-
+        guns.TryRounds(HuntWeapon.Shotgun, out int shotgunRounds, out int shotgunMag, out float shotgunRange);
         guns.TryRounds(HuntWeapon.Rifle, out int rifleRounds, out int rifleMag, out float rifleRange);
         guns.TryRounds(HuntWeapon.Sniper, out int sniperRounds, out int sniperMag, out float sniperRange);
+        if (shotgunMag == 0 && rifleMag == 0 && sniperMag == 0) return "";
 
         GunChoiceFuzzy.Choice choice = GunChoiceFuzzy.Choose(new GunChoiceFuzzy.Sample
         {
@@ -86,7 +85,8 @@ public class GunAdvisor : MonoBehaviour
         int meters = Mathf.RoundToInt(distance);
         string who = animal.kind.ToString();
         if (choice.weapon == HuntWeapon.None)
-            return (choice.loadedButOutOfReach ? "Too far" : "Out of ammo") + "  ·  " + who + "  ·  " + meters + " m";
+            return (choice.loadedButOutOfReach ? "Too far" : choice.loadedButPoorFit ? "No clear recommendation" : "None loaded")
+                + "  ·  " + who + "  ·  " + meters + " m";
 
         string name = WeaponName(choice.weapon);
         if (guns.Equipped == choice.weapon)
