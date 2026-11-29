@@ -47,7 +47,7 @@ public partial class Inventory : MonoBehaviour
 
     public static Inventory Instance;
     // True while the bag or the pause menu is open; gameplay input everywhere checks this.
-    public static bool IsOpen => GamePause.Active || CastleMarket.InCustody || (Instance != null && Instance.inventoryOpen);
+    public static bool IsOpen => GamePause.Active || CastleMarket.InCustody || GameHUD.ConversationInput || (Instance != null && Instance.inventoryOpen);
 
     /// <summary>The fishing rod is out while its hotbar slot is selected.</summary>
     public static bool RodInHand
@@ -280,7 +280,7 @@ public partial class Inventory : MonoBehaviour
             return;
         }
 
-        if (GamePause.Active)
+        if (GamePause.Active || GameHUD.ConversationInput || CastleMarket.InCustody)
             return;
 
         if (Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame)

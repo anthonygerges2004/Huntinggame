@@ -6,7 +6,7 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Village horse the player can mount. Uses the pack walk/run animations while ridden.
+/// Village horse the player can mount. Matches its stride to movement while ridden or wandering.
 /// </summary>
 [DisallowMultipleComponent]
 public class RideableHorse : MonoBehaviour
@@ -133,9 +133,8 @@ public class RideableHorse : MonoBehaviour
     public float GallopBlend => animState;
     public float WalkBlend => animVert * (1f - animState);
     public float StrideAngle { get; private set; }
-    // The run clip raises the back twice per cycle. Flex over each rise and open the
-    // hip as the back drops, keeping a light seat above the saddle at a gallop.
-    public float RiderLift => animState * (0.045f + 0.025f * Mathf.Cos(2f * StrideAngle));
+    // The gallop has one suspension phase per stride, just as the leading foreleg leaves the ground.
+    public float RiderLift => animState * (0.055f + 0.045f * Mathf.Cos(StrideAngle));
 
     public static bool BlocksAxeSwing()
     {
@@ -444,20 +443,24 @@ public class RideableHorse : MonoBehaviour
         travelSpeed = Mathf.MoveTowards(travelSpeed, targetSpeed, deltaTime * acceleration);
         transform.Rotate(0f, input.x * turnSpeed * deltaTime, 0f);
         float heading = transform.eulerAngles.y;
-        float turn = Mathf.DeltaAngle(previousHeading, heading) / Mathf.Max(0.001f, deltaTime * turnSpeed);
+        float yawSpeed = Mathf.DeltaAngle(previousHeading, heading) / Mathf.Max(0.001f, deltaTime);
+        float turn = yawSpeed / Mathf.Max(0.01f, turnSpeed);
         float load = Mathf.Clamp01(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, runSpeed));
         TurnLean = Mathf.Lerp(TurnLean, Mathf.Clamp(turn, -1f, 1f) * load, 1f - Mathf.Exp(-6f * deltaTime));
         previousHeading = heading;
-        Vector3 p = transform.position + transform.forward * (travelSpeed * deltaTime);
+        Vector3 stepStart = transform.position;
+        Vector3 p = stepStart + transform.forward * (travelSpeed * deltaTime);
         if (WorldGround.TryGetGround(p, out Vector3 g, out _))
             p.y = g.y;
         transform.position = p;
         SyncRiderTransform();
 
-        animVert = Mathf.Clamp01(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, walkSpeed));
-        animState = Mathf.InverseLerp(walkSpeed, runSpeed, travelSpeed);
-        SetHorseAnim();
-        PlayerMove.SetGait(animVert > 0.01f, false, false, 1.15f);
+        float groundSpeed = deltaTime > 0f ? Vector3.Distance(stepStart, p) / deltaTime : 0f;
+        // Even when pivoting on the spot the hooves have to step around the horse's center.
+        float pivotSpeed = Mathf.Min(Mathf.Abs(yawSpeed), turnSpeed) * Mathf.Deg2Rad * 0.55f * Mathf.Abs(transform.lossyScale.z);
+        float gallop = Mathf.InverseLerp(walkSpeed, runSpeed, travelSpeed);
+        SetHorseAnim(Mathf.Max(groundSpeed, pivotSpeed), gallop, travelSpeed < 0f);
+        PlayerMove.SetGait(Mathf.Abs(travelSpeed) > 0.01f, false, false, 1.15f);
     }
 
     void RecoverStamina(float deltaTime)
@@ -467,26 +470,37 @@ public class RideableHorse : MonoBehaviour
             winded = false;
     }
 
-    void SetHorseAnim()
+    internal void SetWanderGait(float groundSpeed)
     {
+        if (rider == null)
+            SetHorseAnim(groundSpeed, 0f, false);
+    }
+
+    void SetHorseAnim(float groundSpeed, float gallop, bool backing)
+    {
+        float scale = Mathf.Max(0.01f, Mathf.Abs(transform.lossyScale.z));
+        float localSpeed = groundSpeed / scale;
+        // Shorten the step at grazing speeds. Use the full range of the legs at a riding walk.
+        animVert = Mathf.Clamp01(localSpeed / 0.85f);
+        animState = gallop;
         if (animator == null || !animator.isActiveAndEnabled)
             return;
-        // At native playback the planted hoof travels about 1 m/s in the walk
-        // and 2.35 m/s in the run. Limit cadence on the fastest mounts.
-        float clipSpeed = Mathf.Lerp(1f, 2.35f, animState) * Mathf.Abs(transform.lossyScale.z);
-        float maxCadence = Mathf.Lerp(1.7f, 1.65f * gallopAnimSpeed, animState);
-        float cadence = Mathf.Clamp(Mathf.Abs(travelSpeed) / Mathf.Max(0.01f, clipSpeed), 0.75f, maxCadence);
-        animator.speed = Mathf.Lerp(1f, cadence, animVert);
+        // The clips are in-place. Match the distance covered by a planted hoof per cycle.
+        // Unity synchronizes the nested blend tree to its weighted clip duration.
+        float stride = animVert * Mathf.Lerp(1.52f, 3.60f, gallop);
+        float duration = Mathf.Lerp(239f / 30f, Mathf.Lerp(43f / 30f, 24f / 30f, gallop), animVert);
+        float maxFrequency = Mathf.Lerp(2.25f, 2.8f * gallopAnimSpeed, gallop);
+        animator.speed = stride > 0.001f ? duration * Mathf.Min(localSpeed / stride, maxFrequency) : 1f;
         animator.SetFloat(Vert, animVert);
         animator.SetFloat(State, animState);
-        animator.SetFloat(PlaybackDirection, travelSpeed < 0f ? -1f : 1f);
+        animator.SetFloat(PlaybackDirection, backing ? -1f : 1f);
     }
 
     void ResetGait()
     {
-        travelSpeed = animVert = animState = 0f;
+        travelSpeed = 0f;
         TurnLean = 0f;
-        SetHorseAnim();
+        SetHorseAnim(0f, 0f, false);
     }
 
     public static GameObject SpawnByPath(Vector3 position, float height, Transform parent = null)

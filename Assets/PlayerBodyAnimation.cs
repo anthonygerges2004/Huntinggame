@@ -190,7 +190,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         if (controller != null)
         {
             // Move is skipped during menus and interactions, so its last velocity can be stale.
-            bool blocked = Inventory.IsOpen || PlayerMove.Frozen || CarcassBackCarry.IsHandling ||
+            bool blocked = (Inventory.IsOpen && !CastleMarket.BeingEscorted) || PlayerMove.Frozen || CarcassBackCarry.IsHandling ||
                 (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead);
             Vector3 velocity = controller.enabled && !blocked ? controller.velocity : Vector3.zero;
             planar = new Vector3(velocity.x, 0f, velocity.z).magnitude;

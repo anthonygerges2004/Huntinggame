@@ -10,6 +10,7 @@ public class HarvestableTree : MonoBehaviour
     [Min(1)] public int hitsToSplitLog = 3;
     int hits;
     bool chopped, fallen;
+    public bool IsFallen => fallen;
     public bool HasCuts => cuts.Count != 0 || fallen || chopped;
     public bool CanBeChopped => isActiveAndEnabled && !chopped;
     float cutHeight;
@@ -70,7 +71,34 @@ public class HarvestableTree : MonoBehaviour
             contact = hit;
             best = hit.collider.GetComponentInParent<HarvestableTree>();
         }
-        return best != null && best.CanBeChopped && nearest <= best.chopRange ? best : null;
+        if (best != null && best.CanBeChopped && nearest <= best.chopRange) return best;
+        // A shoulder camera can be several metres behind the player. Select a low trunk
+        // with the crosshair, but measure the swing and check cover from the character.
+        Camera view = PlayerView.GetCamera();
+        if (view == null || player == null) return null;
+        Ray sight = view.ViewportPointToRay(new Vector3(0.5f, 0.5f));
+        nearest = Vector3.Distance(sight.origin, player.position) + 4f;
+        foreach (var hit in Physics.RaycastAll(sight, nearest, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.transform.IsChildOf(player) || hit.distance > nearest) continue;
+            nearest = hit.distance;
+            contact = hit;
+            best = hit.collider.GetComponentInParent<HarvestableTree>();
+        }
+        return best != null && best.fallen && best.CanBeChopped && best.CanReachTrunk(contact.point) ? best : null;
+    }
+
+    bool CanReachTrunk(Vector3 point)
+    {
+        Transform owner = PlayerView.Body();
+        if (owner == null) return false;
+        var capsule = owner.GetComponent<CharacterController>();
+        Vector3 from = capsule != null ? owner.TransformPoint(capsule.center) : owner.position;
+        Vector3 delta = point - from;
+        if (delta.magnitude > Mathf.Min(chopRange, 2.2f) + 0.15f) return false;
+        foreach (var hit in Physics.RaycastAll(from, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (!hit.transform.IsChildOf(owner) && !hit.transform.IsChildOf(transform)) return false;
+        return true;
     }
 
     public bool InChopRange() { return !chopped && AimedTree() == this; }
@@ -81,7 +109,7 @@ public class HarvestableTree : MonoBehaviour
     public void ChopAt(Vector3 point, Vector3 normal)
     {
         if (chopped || Inventory.IsOpen || Inventory.Instance == null || !AxeSwing.HasAxe || !Inventory.AxeInHand) return;
-        if (Vector3.Distance(PlayerView.AimOrigin(), point) > Mathf.Min(chopRange, 2.2f) + 0.15f) return;
+        if (fallen ? !CanReachTrunk(point) : Vector3.Distance(PlayerView.AimOrigin(), point) > Mathf.Min(chopRange, 2.2f) + 0.15f) return;
         normal = normal.sqrMagnitude > 0.001f ? normal.normalized : Vector3.up;
         CutSite site = CutAt(point, normal);
         hits = ++site.hits;
@@ -98,7 +126,7 @@ public class HarvestableTree : MonoBehaviour
             foreach (Collider c in GetComponentsInChildren<Collider>()) c.enabled = false;
             for (int i = 0; i < woodAmount; i++)
                 InventoryWorldDrop.Spawn(Vector3.Lerp(logStart, logEnd, (i + 0.5f) / woodAmount), "Wood", 1);
-            Inventory.Instance.ShowNotice("Look at a small log and hold E to pick it up.");
+            Inventory.Instance.ShowNotice(woodAmount > 0 ? "Stand beside a small log and hold E to pick it up." : "Trunk cleared.");
             Destroy(gameObject);
             return;
         }
@@ -234,8 +262,33 @@ public class HarvestableTree : MonoBehaviour
             yield return null;
         }
         Vector3 along = Quaternion.AngleAxis(angle, axis) * Vector3.up;
-        logStart = pivot;
-        logEnd = pivot + along * length;
+        // The butt slips off the stump after impact and settles on the same slope as the trunk.
+        Vector3 rest = basePoint + direction * (radius * 2.2f + 0.15f);
+        if (WorldGround.TryGetGround(rest, out Vector3 restGround, out _)) rest.y = restGround.y;
+        rest.y += radius;
+        Vector3 tip = pivot + along * length;
+        if (WorldGround.TryGetGround(tip, out Vector3 tipGround, out _)) tip.y = tipGround.y + radius;
+        else tip.y = rest.y;
+        Vector3 restingAlong = (tip - rest).normalized;
+        float restAngle = Vector3.Angle(Vector3.up, restingAlong);
+        for (float t = 0; t < 1f;)
+        {
+            t = Mathf.Min(1f, t + Time.deltaTime / 0.4f);
+            float settle = Mathf.SmoothStep(0f, 1f, t);
+            Quaternion turn = Quaternion.AngleAxis(Mathf.Lerp(angle, restAngle, settle) -
+                1.4f * Mathf.Sin(Mathf.PI * t), axis);
+            transform.SetPositionAndRotation(Vector3.Lerp(pivot, rest, settle) + turn * offset, turn * start);
+            yield return null;
+        }
+        along = Quaternion.AngleAxis(restAngle, axis) * Vector3.up;
+        logStart = rest;
+        logEnd = rest + along * length;
+        if (woodAmount > 0)
+        {
+            // One piece breaks free on impact. Splitting the trunk yields the balance.
+            InventoryWorldDrop.Spawn(rest + axis * (radius + 0.48f), "Wood", 1);
+            woodAmount--;
+        }
         // Retain the original model, without swapping to a different-sized cylinder.
         GameObject surface = new GameObject("Fallen trunk surface");
         surface.transform.SetPositionAndRotation((logStart + logEnd) * 0.5f, Quaternion.LookRotation(along, Vector3.up));
@@ -249,6 +302,6 @@ public class HarvestableTree : MonoBehaviour
         hits = 0;
         cuts.Clear(); // Standing-tree cuts must not count as log-splitting blows.
         GameAudio.Hit();
-        if (Inventory.Instance != null) Inventory.Instance.ShowNotice("Trunk is solid. Chop it for small logs.");
+        if (Inventory.Instance != null) Inventory.Instance.ShowNotice("Hold E beside loose wood to pick it up. Chop the fallen trunk to split it.");
     }
 }

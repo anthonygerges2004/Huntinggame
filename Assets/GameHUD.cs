@@ -158,6 +158,11 @@ public partial class GameHUD : MonoBehaviour
 
     void OnDestroy()
     {
+        if (conversationCanvas != null)
+        {
+            if (partner != null) EndConversation();
+            Destroy(conversationCanvas.gameObject);
+        }
         if (Instance == this)
             Instance = null;
         if (GamePause.Active)
@@ -184,6 +189,12 @@ public partial class GameHUD : MonoBehaviour
         bool dead = PlayerHealth.Instance != null && PlayerHealth.Instance.isDead;
         bool hidden = dead || Inventory.IsOpen;
         rootGroup.alpha = Mathf.MoveTowards(rootGroup.alpha, hidden ? 0f : 1f, dt * 6f);
+        if (conversationCanvas != null && conversationCanvas.gameObject.activeSelf)
+        {
+            TickConversation();
+            return;
+        }
+        if (ConversationInput) return;
 
         UpdateFieldChallenges();
         HandleControlsToggle();

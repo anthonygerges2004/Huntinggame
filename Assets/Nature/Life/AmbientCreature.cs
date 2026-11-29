@@ -17,6 +17,7 @@ public class AmbientCreature : MonoBehaviour
     const float CullDistance = 140f;
 
     Animator animator;
+    RideableHorse horse;
     Renderer[] renderers;
     Vector3 target;
     bool moving;
@@ -31,6 +32,7 @@ public class AmbientCreature : MonoBehaviour
     {
         DisableImportedControls(gameObject);
         RideableHorse.TagHorseIfNeeded(gameObject);
+        horse = GetComponent<RideableHorse>();
         animator = GetComponentInChildren<Animator>();
         RefreshRenderers();
         waitUntil = Time.time + Random.Range(0f, 4f);
@@ -101,24 +103,34 @@ public class AmbientCreature : MonoBehaviour
         if (to.magnitude < 0.25f)
         {
             moving = false;
+            SetWalk(0f);
             waitUntil = Time.time + (Random.value < restChance ? Random.Range(3f, 9f) : Random.Range(0.5f, 1.5f));
             return;
         }
 
         Vector3 dir = to.normalized;
         transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir), 180f * Time.deltaTime);
-        p += transform.forward * speed * Time.deltaTime;
+        // Ease a wandering horse to a halt as it approaches its grazing spot.
+        float stepSpeed = horse != null ? speed * Mathf.SmoothStep(0.4f, 1f, to.magnitude - 0.25f) : speed;
+        p += transform.forward * stepSpeed * Time.deltaTime;
+        Vector3 before = transform.position;
         if (WorldGround.TryGetGround(p, out Vector3 g, out _))
             p.y = g.y;
         transform.position = p;
-        SetWalk(1f);
+        float strideSpeed = Time.deltaTime > 0f ? Vector3.Distance(before, p) / Time.deltaTime : 0f;
+        SetWalk(strideSpeed);
     }
 
-    void SetWalk(float amount)
+    void SetWalk(float strideSpeed)
     {
+        if (horse != null)
+        {
+            horse.SetWanderGait(strideSpeed);
+            return;
+        }
         if (animator == null || !animator.isActiveAndEnabled)
             return;
-        animator.SetFloat(Vert, amount);
+        animator.SetFloat(Vert, strideSpeed > 0f ? 1f : 0f);
         animator.SetFloat(State, 0f);
     }
 }

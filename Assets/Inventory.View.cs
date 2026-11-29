@@ -97,7 +97,7 @@ public partial class Inventory
         float dt = Time.unscaledDeltaTime;
         bool dead = PlayerHealth.Instance != null && PlayerHealth.Instance.isDead;
         bool bagShown = inventoryOpen && !dead && !GamePause.Active;
-        bool barShown = !inventoryOpen && !dead && !GamePause.Active;
+        bool barShown = !Inventory.IsOpen && !dead;
 
         bagGroup.alpha = Mathf.MoveTowards(bagGroup.alpha, bagShown ? 1f : 0f, dt * 9f);
         bagGroup.blocksRaycasts = bagShown;

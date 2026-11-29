@@ -106,6 +106,51 @@ public class PlayerCharacterAnimationTests
     }
 
     [Test]
+    public void Riding_PlantedHoovesHoldTheirGroundAtWalkAndGallop()
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ithappy/Animals_FREE/Prefabs/Horse_001.prefab");
+        var horse = Object.Instantiate(prefab);
+        var rider = new GameObject("Rider").AddComponent<PlayerMove>();
+        bool moving = PlayerMove.IsMoving, sprinting = PlayerMove.IsSprinting, crouching = PlayerMove.IsCrouching;
+        float noise = PlayerMove.SurfaceNoise;
+        try
+        {
+            var mount = horse.AddComponent<RideableHorse>();
+            typeof(RideableHorse).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(mount, null);
+            var animator = horse.GetComponent<Animator>();
+            animator.Rebind();
+            mount.Mount(rider);
+            mount.Drive(Vector2.zero, false, 5f);
+            var bones = horse.GetComponentsInChildren<Transform>();
+            string[] toes = { "toe.R", "toe.L", "front_toe.R", "front_toe.L" };
+            foreach (bool run in new[] { false, true })
+            {
+                mount.Drive(Vector2.up, run, 1f);
+                float[] touchdown = run ? new[] { 0.11f, 0.26f, 0.50f, 0.66f } : new[] { 0.03f, 0.53f, 0.28f, 0.78f };
+                for (int leg = 0; leg < toes.Length; leg++)
+                {
+                    var hoof = System.Array.Find(bones, b => b.name == toes[leg]);
+                    animator.Play("Base Layer.Blend Tree", 0, touchdown[leg] + 0.06f);
+                    animator.Update(0f);
+                    Vector3 planted = hoof.position;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        mount.Drive(Vector2.up, run, 1f / 120f);
+                        animator.Update(1f / 120f);
+                        Assert.Less(Vector3.Distance(planted, hoof.position), 0.055f, $"{toes[leg]}, running {run}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(horse);
+            Object.DestroyImmediate(rider.gameObject);
+            PlayerMove.SetGait(moving, sprinting, crouching, noise);
+        }
+    }
+
+    [Test]
     public void Riding_SeatStaysOnTheAnimatedBackAtEachGait()
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ithappy/Animals_FREE/Prefabs/Horse_001.prefab");

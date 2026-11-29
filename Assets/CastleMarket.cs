@@ -21,7 +21,7 @@ public class CastleMarket : MonoBehaviour
     static bool placed;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetMarket() { placed = false; center = Vector3.zero; station = null; wanted = false; }
+    static void ResetMarket() { placed = false; center = Vector3.zero; station = null; wanted = false; posts.Clear(); escort = null; }
 
     public static void Place()
     {
@@ -93,6 +93,7 @@ public class CastleMarket : MonoBehaviour
             door.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit("NightGateOak", new Color(0.28f,0.16f,0.08f), 0.2f);
             var guardPost = piece.gameObject.AddComponent<CastleMarket>();
             guardPost.gate = door;
+            posts.Add(guardPost);
             if (station == null) station = guardPost;
             door.SetActive(false);
         }
@@ -100,9 +101,17 @@ public class CastleMarket : MonoBehaviour
 
     GameObject gate;
     static CastleMarket station;
+    static readonly List<CastleMarket> posts = new List<CastleMarket>();
+    static Villager escort;
     static bool wanted;
-    public static bool InCustody => station != null && station.detained;
+    public static bool InCustody => BeingEscorted || (station != null && (station.detained || station.enteringCell));
+    public static bool BeingEscorted => escort != null;
+    public static bool Wanted => wanted;
+    internal static Vector3 Intake { get; private set; }
+    internal static bool IsEscort(Villager guard) => escort == guard && guard != null;
     bool detained, negotiated, sawNight;
+    bool enteringCell;
+    float entryTime;
     int bail;
     GameObject cell;
     Vector3 releasePoint;
@@ -115,16 +124,89 @@ public class CastleMarket : MonoBehaviour
         Inventory.Instance?.ShowNotice("Wanted for killing a villager. Guards will arrest you on sight.");
     }
 
-    public static void TryArrest()
+    static CastleMarket NearestPost(Vector3 position)
     {
-        if (!wanted || station == null || PlayerView.Body() == null || InCustody) return;
-        station.Book();
+        CastleMarket nearest = null;
+        float best = float.PositiveInfinity;
+        foreach (var post in posts)
+        {
+            if (post == null || !post.isActiveAndEnabled || post.gate == null) continue;
+            float d = (post.gate.transform.position - position).sqrMagnitude;
+            if (d < best) { nearest = post; best = d; }
+        }
+        return nearest;
+    }
+
+    public static bool TryCheckpoint(Vector3 position, out Vector3 point)
+    {
+        var post = NearestPost(position);
+        point = post == null ? default : post.gate.transform.position;
+        return post != null;
+    }
+
+    internal static bool Catch(Villager guard, Transform player)
+    {
+        if (!wanted || InCustody || player == null || !guard.CanCatch(player)) return false;
+        var post = NearestPost(guard.transform.position);
+        if (post == null) return false;
+        Vector3 outward = post.Outward();
+        Vector3 gatePosition = post.gate.transform.position;
+        float side = Vector3.Dot(guard.transform.position - gatePosition, outward) < 0f ? -1f : 1f;
+        Vector3 approach = outward * (side * 3.5f);
+        gatePosition.y = guard.transform.position.y;
+        Vector3 threshold = WorldGround.Snap(gatePosition + approach);
+        if (!guard.PrepareEscort(threshold, player))
+        {
+            threshold = WorldGround.Snap(gatePosition - approach);
+            if (!guard.PrepareEscort(threshold, player)) return false;
+        }
+        Intake = threshold;
+        if (GameHUD.ConversationPartner != null) GameHUD.Instance.EndConversation();
+        Inventory.Instance?.CloseBag();
+        if (RideableHorse.Mounted != null) RideableHorse.Mounted.Dismount();
+        station = post;
+        escort = guard;
+        return true;
+    }
+
+    Vector3 Outward()
+    {
+        Vector3 direction = Vector3.ProjectOnPlane(gate.transform.position - transform.parent.position, Vector3.up);
+        return direction.sqrMagnitude > 0.01f ? direction.normalized : transform.forward;
+    }
+
+    internal static void EndEscort(Villager guard, bool arrived)
+    {
+        if (!IsEscort(guard)) return;
+        bool atDoor = arrived && station != null && PlayerView.Body() != null &&
+            Vector3.Distance(guard.transform.position, Intake) < 1f &&
+            Vector3.Distance(PlayerView.Position(), Intake) < 3f;
+        escort = null;
+        if (atDoor)
+        {
+            station.enteringCell = true;
+            station.entryTime = 0f;
+        }
+    }
+
+    void OnDisable()
+    {
+        if (station != this) return;
+        enteringCell = false;
+        if (detained && PlayerView.Body() != null) Release();
+        escort = null;
+        station = null;
+    }
+
+    void OnDestroy()
+    {
+        posts.Remove(this);
     }
 
     void Book()
     {
         if (RideableHorse.Mounted != null) RideableHorse.Mounted.Dismount();
-        Vector3 outward = Vector3.ProjectOnPlane(gate.transform.position - transform.parent.position, Vector3.up).normalized;
+        Vector3 outward = Outward();
         releasePoint = WorldGround.Snap(gate.transform.position + outward * 5f) + Vector3.up;
         if (cell == null)
         {
@@ -147,7 +229,7 @@ public class CastleMarket : MonoBehaviour
         detained = true;
         wanted = negotiated = false;
         bail = 30;
-        answer = "Guard: You are under arrest for killing a villager.";
+        answer = "Guard: You're booked for killing a villager. Bail is 30 coins, or you can serve the night.";
         sawNight = DayNightCycle.Instance != null && DayNightCycle.Instance.IsNight;
         Relocate(cell.transform.position + Vector3.up, Vector3.forward);
     }
@@ -181,6 +263,21 @@ public class CastleMarket : MonoBehaviour
 
     void OnGUI()
     {
+        if (enteringCell && !GamePause.Active)
+        {
+            Color previous = GUI.color;
+            GUI.depth = -100;
+            GUI.color = new Color(0f, 0f, 0f, Mathf.Clamp01(Mathf.Min(entryTime, 1.6f - entryTime) / 0.5f));
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = previous;
+            ScreenText.Centered("Entering the castle jail", Screen.height * 0.65f);
+            return;
+        }
+        if (station == this && BeingEscorted && !GamePause.Active)
+        {
+            int metres = Mathf.CeilToInt(Vector3.ProjectOnPlane(PlayerView.Position() - Intake, Vector3.up).magnitude);
+            ScreenText.Centered("Under arrest  ·  Castle checkpoint " + metres + " m", Screen.height * 0.80f);
+        }
         if (!detained || GamePause.Active) return;
         GUILayout.BeginArea(new Rect((Screen.width-400)/2, Screen.height*0.55f, 400, 190), GUI.skin.box);
         GUILayout.Label("CASTLE PRISON");
@@ -208,6 +305,11 @@ public class CastleMarket : MonoBehaviour
         if (gate == null) return;
         bool closed = DayNightCycle.Instance != null && DayNightCycle.Instance.IsNight;
         if (gate.activeSelf != closed) gate.SetActive(closed);
+        if (enteringCell)
+        {
+            AdvanceEntry(Time.deltaTime);
+            return;
+        }
         if (detained && DayNightCycle.Instance != null)
         {
             if (closed) sawNight = true;
@@ -215,10 +317,21 @@ public class CastleMarket : MonoBehaviour
         }
         if (!InCustody && Vector3.Distance(PlayerView.Position(), gate.transform.position) < 9f)
         {
-            if (wanted) { station = this; TryArrest(); }
-            else GameHUD.Instance?.ShowWorldTag(gate.transform.position, "Castle checkpoint",
+            if (!wanted) GameHUD.Instance?.ShowWorldTag(gate.transform.position, "Castle checkpoint",
                 closed ? "Guard: Halt. No entry until dawn." : "Guard: You may enter. Gates close at dusk.");
         }
+    }
+
+    void AdvanceEntry(float dt)
+    {
+        if (PlayerView.Body() == null || (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead))
+        {
+            enteringCell = false;
+            return;
+        }
+        entryTime += dt;
+        if (!detained && entryTime >= 0.6f) Book();
+        if (entryTime >= 1.6f) enteringCell = false;
     }
 
     static void Add(Transform root, CastleShop.Kind kind, float x, float y, float z, float range)
@@ -350,6 +463,7 @@ public class CastleShop : MonoBehaviour
     }
 
     static readonly List<CastleShop> Shops = new List<CastleShop>();
+    public static CastleShop ForKeeper(Villager keeper) => Shops.Find(shop => shop != null && shop.Keeper == keeper);
 
     public Kind ShopKind { get; private set; }
     float range = 2.4f;
