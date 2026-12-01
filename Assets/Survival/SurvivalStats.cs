@@ -356,16 +356,17 @@ namespace HuntingGame.Survival
             if (!nearWater || Inventory.IsOpen || water >= 0.999f)
                 return;
 
-            bool held;
+            bool pressed;
 #if ENABLE_INPUT_SYSTEM
-            held = Keyboard.current != null && Keyboard.current.zKey.isPressed;
+            pressed = Keyboard.current != null && Keyboard.current.zKey.wasPressedThisFrame;
 #else
-            held = Input.GetKey(KeyCode.Z);
+            pressed = Input.GetKeyDown(KeyCode.Z);
 #endif
-            if (!held || sipTimer > 0f)
+            if (!pressed || sipTimer > 0f)
                 return;
 
-            sipTimer = Mathf.Max(0.1f, settings.sipSeconds);
+            sipTimer = Mathf.Max(SurvivalistBody.DrinkDuration, settings.sipSeconds);
+            GetComponent<SurvivalistBody>()?.StartBottleSip();
             Drink(settings.drinkPerSip);
         }
 
@@ -396,7 +397,7 @@ namespace HuntingGame.Survival
             if (!nearWater || water >= 0.98f || Inventory.IsOpen || BirdChallenge.Active || (body != null && body.isDead))
                 return;
 
-            ScreenText.Centered("Hold Z to drink", Screen.height * 0.5f + 100f * ScreenText.Scale, 20);
+            ScreenText.Centered("Press Z to drink", Screen.height * 0.5f + 100f * ScreenText.Scale, 20);
         }
     }
 }

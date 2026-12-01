@@ -277,9 +277,69 @@ public class SurvivalistBody : MonoBehaviour
             FitRider(RideableHorse.Mounted);
         ApplyRelaxedCrouchArms();
         FollowHands();
+        AnimateBottleSip();
         UpdatePackFinish();
         if (Application.isPlaying) UpdateTailorClothes();
         HideOldRig();
+    }
+
+    public const float DrinkDuration = 1.6f;
+    Transform drinkBottle;
+    Transform drinkHead;
+    float drinkElapsed;
+
+    public void StartBottleSip()
+    {
+        if (dstHand == null || dstRightUpper == null || dstRightLower == null) return;
+        if (drinkBottle == null)
+        {
+            drinkHead = VisibleAnimator.GetBoneTransform(HumanBodyBones.Head);
+            if (drinkHead == null) return;
+            drinkBottle = new GameObject("Water bottle").transform;
+            drinkBottle.SetParent(transform, false);
+            AddBottlePart("Body", 0f, 0.075f, 0.16f, new Color(0.12f, 0.49f, 0.67f));
+            AddBottlePart("Neck", 0.095f, 0.036f, 0.036f, new Color(0.23f, 0.56f, 0.70f));
+        }
+        drinkElapsed = 0f;
+        drinkBottle.gameObject.SetActive(true);
+    }
+
+    void AddBottlePart(string partName, float height, float diameter, float length, Color color)
+    {
+        var part = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        part.name = partName;
+        var collider = part.GetComponent<Collider>();
+        collider.enabled = false;
+        Destroy(collider);
+        part.transform.SetParent(drinkBottle, false);
+        part.transform.localPosition = Vector3.up * height;
+        part.transform.localScale = new Vector3(diameter, length * 0.5f, diameter);
+        var tint = new MaterialPropertyBlock();
+        tint.SetColor("_BaseColor", color);
+        tint.SetColor("_Color", color);
+        part.GetComponent<Renderer>().SetPropertyBlock(tint);
+    }
+
+    void AnimateBottleSip()
+    {
+        if (drinkBottle == null || !drinkBottle.gameObject.activeSelf) return;
+        drinkElapsed += Time.deltaTime;
+        if (drinkElapsed >= DrinkDuration || (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead))
+        {
+            drinkBottle.gameObject.SetActive(false);
+            return;
+        }
+
+        float lift = Mathf.SmoothStep(0f, 1f, drinkElapsed / 0.55f)
+            * Mathf.SmoothStep(0f, 1f, (DrinkDuration - drinkElapsed) / 0.55f);
+        var forward = transform.forward;
+        var up = transform.up;
+        var orientation = Quaternion.AngleAxis(-100f * lift, transform.right) * transform.rotation;
+        var mouth = drinkHead.position + forward * 0.10f + up * 0.035f;
+        var grip = mouth - orientation * (Vector3.up * 0.113f);
+        CarcassBackCarry.SolveArm(dstRightUpper, dstRightLower, dstHand, grip,
+            transform.right - up, lift);
+        drinkBottle.SetPositionAndRotation(dstHand.position, orientation);
     }
 
     GameObject woolCap, trailCloak, poncho, greatcoat;
