@@ -204,7 +204,7 @@ public class RodFishing : MonoBehaviour
 
         if (!holding)
         {
-            if (state != State.Idle) Reset(null);
+            if (state != State.Idle) ResetFishing(null);
             return;
         }
 
@@ -215,7 +215,7 @@ public class RodFishing : MonoBehaviour
         bool hold = mouse != null && mouse.leftButton.isPressed;
         if (mouse != null && mouse.rightButton.wasPressedThisFrame && state != State.Idle)
         {
-            Reset(state == State.Fight ? "You let the fish go and reel in." : null);
+            ResetFishing(state == State.Fight ? "You let the fish go and reel in." : null);
             return;
         }
 
@@ -223,7 +223,7 @@ public class RodFishing : MonoBehaviour
         if (state != State.Idle && state != State.Windup && state != State.Casting &&
             Vector3.Distance(LineAnchor(), castTo) > SpoolLength)
         {
-            Reset("You ran out of line.");
+            ResetFishing("You ran out of line.");
             return;
         }
         switch (state)
@@ -250,7 +250,7 @@ public class RodFishing : MonoBehaviour
             case State.Nibble:
                 Float(0.03f + Mathf.Abs(Mathf.Sin(Time.time * 18f)) * 0.04f);
                 timer -= dt;
-                if (click) { Reset("Too early. The fish spooked."); break; }
+                if (click) { ResetFishing("Too early. The fish spooked."); break; }
                 if (timer <= 0f)
                 {
                     state = State.Bite;
@@ -397,7 +397,7 @@ public class RodFishing : MonoBehaviour
     void Launch()
     {
         Transform tip = Tip();
-        if (tip == null) { Reset(null); return; }
+        if (tip == null) { ResetFishing(null); return; }
         castFrom = tip.position;
         flightTime = 0f;
         flightDuration = Mathf.Clamp(Vector3.Distance(castFrom, castTo) / 12f, 0.45f, 2f);
@@ -415,7 +415,7 @@ public class RodFishing : MonoBehaviour
         Vector3 previous = bobber.transform.position;
         if (Blocked(previous, next))
         {
-            Reset("The float hit an obstacle. Find a clear cast.");
+            ResetFishing("The float hit an obstacle. Find a clear cast.");
             return;
         }
         bobber.transform.position = next;
@@ -527,7 +527,7 @@ public class RodFishing : MonoBehaviour
 
         if (tension >= 1f)
         {
-            Reset("The line snapped! The " + hooked.name + " got away.");
+            ResetFishing("The line snapped! The " + hooked.name + " got away.");
             return;
         }
         bobber.transform.position = castTo - Vector3.up * 0.05f;
@@ -545,7 +545,7 @@ public class RodFishing : MonoBehaviour
         if (Random.value < TreasureHunt.BottleChance && TreasureHunt.Begin(PlayerView.Position()))
         {
             Splash(bobber.transform.position, 10);
-            Reset(null);
+            ResetFishing(null);
             return;
         }
 
@@ -558,12 +558,12 @@ public class RodFishing : MonoBehaviour
         }
         Splash(bobber.transform.position, 12);
         string kg = hookedKg.ToString("0.0") + " kg " + hooked.name;
-        Reset(stored
+        ResetFishing(stored
             ? "Landed a " + kg + "! +" + count + " raw fish. Cook it on a fire (C)."
             : "Landed a " + kg + ", but your bag is full. You let it go.");
     }
 
-    void Reset(string message)
+    void ResetFishing(string message)
     {
         state = State.Idle;
         if (interestedFish != null) interestedFish.Release();
@@ -578,7 +578,7 @@ public class RodFishing : MonoBehaviour
 
     void OnDisable()
     {
-        Reset(null);
+        ResetFishing(null);
         if (rodView != null) rodView.SetActive(false);
         if (rodHand != null) rodHand.SetActive(false);
         if (viewHands != null) viewHands.gameObject.SetActive(false);
