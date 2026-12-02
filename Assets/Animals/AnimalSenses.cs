@@ -5,6 +5,10 @@ using UnityEngine;
 
 namespace HuntingGame.Senses
 {
+    /// <summary>
+    /// An animal's sight, hearing and smell of the hunter. Feeds what it senses into the fuzzy threat score
+    /// and tells the brain to stare or flee. Uses the species' sense ranges.
+    /// </summary>
     [RequireComponent(typeof(Animal))]
     public class AnimalSenses : MonoBehaviour, IAnimalSenses
     {
@@ -31,7 +35,9 @@ namespace HuntingGame.Senses
         bool speciesApplied;
         float nextTrailSmell;
 
+        /// <summary>Seconds between sense checks for this animal.</summary>
         public float Interval => interval;
+        /// <summary>The latest fuzzy threat score, 0–1.</summary>
         public float Threat { get; private set; }
 
         const float AlertOn = 0.28f;
@@ -39,6 +45,7 @@ namespace HuntingGame.Senses
         const float FleeOn = 0.58f;
         const float FleeOff = 0.40f;
 
+        /// <summary>Sets who the animal watches for (normally the player).</summary>
         public void SetWatch(Transform target)
         {
             player = target;
@@ -96,6 +103,10 @@ namespace HuntingGame.Senses
                 player = PlayerHealth.Instance.transform;
         }
 
+        /// <summary>
+        /// Runs the senses for this update. Far-away animals (reduced band) sense less often, and dormant
+        /// ones not at all.
+        /// </summary>
         public void Tick(AnimalAiBand band)
         {
             ApplySpeciesSenses();

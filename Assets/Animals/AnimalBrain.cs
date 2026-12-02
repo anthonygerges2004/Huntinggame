@@ -4,6 +4,11 @@ using UnityEngine;
 
 namespace HuntingGame.Animals
 {
+    /// <summary>
+    /// An animal's decisions: idle, grazing, alert (stare), fleeing, hiding, eating bait, hunting prey,
+    /// returning home. Reacts to the fuzzy threat score from its senses and uses its species data for
+    /// speeds and timings.
+    /// </summary>
     [RequireComponent(typeof(Animal))]
     public class AnimalBrain : MonoBehaviour, IAnimalBrain
     {
@@ -32,7 +37,28 @@ namespace HuntingGame.Animals
         AnimalBrain quarryTarget;
         readonly RaycastHit[] ecosystemHits = new RaycastHit[32];
 
+        /// <summary>How hungry the animal is, 0–1. Hungry animals go for bait and prey.</summary>
         public float Hunger => hunger;
+
+        float threatLevel;
+        float threatSeen = -1000f;
+
+        /// <summary>
+        /// 0–1 how alarmed the animal is: the latest fuzzy threat score it reacted to,
+        /// held for a moment and then fading as it calms down. Feeds the gun advisor.
+        /// </summary>
+        public float Alertness
+        {
+            get
+            {
+                float since = Time.time - threatSeen;
+                float fade = 1f - Mathf.Clamp01((since - 1.5f) / 4f);
+                float level = threatLevel * fade;
+                if (state == AnimalAiState.Flee) return Mathf.Max(level, 0.9f);
+                if (state == AnimalAiState.Alert) return Mathf.Max(level, 0.5f);
+                return level;
+            }
+        }
 
         void OnEnable() { if (!wildlife.Contains(this)) wildlife.Add(this); }
         void OnDisable() { wildlife.Remove(this); quarryTarget = null; }
@@ -40,7 +66,9 @@ namespace HuntingGame.Animals
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetWildlife() { wildlife.Clear(); }
 
+        /// <summary>What the animal is doing right now.</summary>
         public AnimalAiState State => state;
+        /// <summary>The species settings in use (speeds, flee and alert times).</summary>
         public SpeciesData Species => species;
 
         void Awake()
@@ -48,6 +76,9 @@ namespace HuntingGame.Animals
             animal = GetComponent<Animal>();
         }
 
+        /// <summary>
+        /// Loads the species settings and applies them to the animal. Safe to call more than once.
+        /// </summary>
         public void Bind()
         {
             if (animal == null)
@@ -90,6 +121,8 @@ namespace HuntingGame.Animals
             if (species == null)
                 return;
 
+            threatLevel = Mathf.Clamp01(level);
+            threatSeen = Time.time;
             if (flee)
             {
                 gradedFlight = true;
@@ -108,6 +141,10 @@ namespace HuntingGame.Animals
             Notice(threat, false);
         }
 
+        /// <summary>
+        /// Something caught the animal's attention. Urgent threats make it run; others make it stop and
+        /// stare.
+        /// </summary>
         public void Notice(Vector3 threat, bool urgent)
         {
             if (animal == null || animal.Dead || state == AnimalAiState.Dead)
@@ -146,6 +183,7 @@ namespace HuntingGame.Animals
                 timer = species.alertSeconds > 0.05f ? species.alertSeconds : 1.15f;
         }
 
+        /// <summary>Runs one decision step of the given length, in seconds.</summary>
         public void Tick(float delta)
         {
             if (species == null)
@@ -467,6 +505,7 @@ namespace HuntingGame.Animals
                 animal.fleeSpeed = species.fleeSpeed;
         }
 
+        /// <summary>Swaps in different species settings, applied on the next update.</summary>
         public void UseSpecies(SpeciesData data)
         {
             speciesOverride = data;
@@ -474,6 +513,7 @@ namespace HuntingGame.Animals
             species = null;
         }
 
+        /// <summary>Resets the animal to a calm idle state.</summary>
         public void ArmIdle()
         {
             if (species == null)

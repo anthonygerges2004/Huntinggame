@@ -22,7 +22,11 @@ public sealed class CarcassBackCarry : MonoBehaviour
     float phase, gait;
     bool dropping, released;
     static readonly List<CarcassBackCarry> carried = new List<CarcassBackCarry>();
+    /// <summary>True while the hunter carries at least one carcass on their back.</summary>
     public static bool IsCarrying => Inventory.Instance != null && Inventory.Instance.CarcassCount > 0;
+    /// <summary>
+    /// True while a carcass is being lifted onto or put down from the back. Movement and tools are paused.
+    /// </summary>
     public static bool IsHandling
     {
         get
@@ -38,6 +42,9 @@ public sealed class CarcassBackCarry : MonoBehaviour
     Renderer[] visuals;
     readonly List<Mesh> ownedMeshes = new List<Mesh>();
 
+    /// <summary>
+    /// Lifts a carcass onto the hunter's back. Carcasses stack when more than one is carried.
+    /// </summary>
     public static CarcassBackCarry Attach(Inventory owner, AnimalCarcass carcass, int stackIndex)
     {
         Transform player = PlayerView.Body();

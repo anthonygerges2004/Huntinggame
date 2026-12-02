@@ -11,6 +11,7 @@ using UnityEngine.InputSystem;
 /// </summary>
 public class CastleMarket : MonoBehaviour
 {
+    /// <summary>Centre of the castle market, if it has been placed.</summary>
     public static bool TryGetCenter(out Vector3 position)
     {
         position = center;
@@ -23,6 +24,7 @@ public class CastleMarket : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetMarket() { placed = false; center = Vector3.zero; station = null; wanted = false; posts.Clear(); escort = null; }
 
+    /// <summary>Builds the castle market at the castle, once.</summary>
     public static void Place()
     {
         if (placed)
@@ -104,10 +106,17 @@ public class CastleMarket : MonoBehaviour
     static readonly List<CastleMarket> posts = new List<CastleMarket>();
     static Villager escort;
     static bool wanted;
+    /// <summary>True while the player is being escorted to, entering, or held in the castle cell.</summary>
     public static bool InCustody => BeingEscorted || (station != null && (station.detained || station.enteringCell));
+    /// <summary>True while a guard is leading the player to the cell.</summary>
     public static bool BeingEscorted => escort != null;
+    /// <summary>
+    /// True after the player has killed a villager. Guards arrest a wanted player on sight.
+    /// </summary>
     public static bool Wanted => wanted;
+    /// <summary>The spot at the cell door where escorted prisoners are taken.</summary>
     internal static Vector3 Intake { get; private set; }
+    /// <summary>True if this guard is the one escorting the player.</summary>
     internal static bool IsEscort(Villager guard) => escort == guard && guard != null;
     bool detained, negotiated, sawNight;
     bool enteringCell;
@@ -117,6 +126,7 @@ public class CastleMarket : MonoBehaviour
     Vector3 releasePoint;
     string answer;
 
+    /// <summary>Marks the player as wanted for killing a villager.</summary>
     public static void ReportKilling()
     {
         if (InCustody) return;
@@ -137,6 +147,7 @@ public class CastleMarket : MonoBehaviour
         return nearest;
     }
 
+    /// <summary>Gate position of the guard post nearest to a point, if there is one.</summary>
     public static bool TryCheckpoint(Vector3 position, out Vector3 point)
     {
         var post = NearestPost(position);
@@ -144,6 +155,10 @@ public class CastleMarket : MonoBehaviour
         return post != null;
     }
 
+    /// <summary>
+    /// A guard catches a wanted player and starts leading them to the cell. Returns false if the arrest
+    /// can't happen.
+    /// </summary>
     internal static bool Catch(Villager guard, Transform player)
     {
         if (!wanted || InCustody || player == null || !guard.CanCatch(player)) return false;
@@ -175,6 +190,9 @@ public class CastleMarket : MonoBehaviour
         return direction.sqrMagnitude > 0.01f ? direction.normalized : transform.forward;
     }
 
+    /// <summary>
+    /// The escort has ended. If the guard and the player reached the cell door, the player is taken in.
+    /// </summary>
     internal static void EndEscort(Villager guard, bool arrived)
     {
         if (!IsEscort(guard)) return;
@@ -243,6 +261,9 @@ public class CastleMarket : MonoBehaviour
         part.GetComponent<Renderer>().sharedMaterial = MeshForge.Lit("DungeonStone", Color.gray, 0.2f);
     }
 
+    /// <summary>
+    /// Moves the player to a point facing a direction (used to put the player in and out of the cell).
+    /// </summary>
     internal static void Relocate(Vector3 point, Vector3 forward)
     {
         Transform player = PlayerView.Body();
@@ -394,6 +415,10 @@ public class CastleMarket : MonoBehaviour
     }
 }
 
+/// <summary>
+/// One shop stall in the castle market with its keeper: guns, clothes, wood, meat, butcher, tanner or horse
+/// tack. Handles walking in, the shop window and number-key purchases.
+/// </summary>
 public class CastleShop : MonoBehaviour
 {
     // ---------------------------------------------------------------- prices
@@ -451,6 +476,7 @@ public class CastleShop : MonoBehaviour
     const int SmallLogsPrice = 6, LargeLogsPrice = 9, RawMeatPrice = 6, CookedMeatPrice = 9;
     const int PickaxePrice = 15, BaitPrice = 6, LighterPrice = 18, LighterRentPrice = 3;
 
+    /// <summary>Kinds of shop.</summary>
     public enum Kind
     {
         Guns,
@@ -463,8 +489,27 @@ public class CastleShop : MonoBehaviour
     }
 
     static readonly List<CastleShop> Shops = new List<CastleShop>();
+    /// <summary>The shop run by a villager, or null.</summary>
     public static CastleShop ForKeeper(Villager keeper) => Shops.Find(shop => shop != null && shop.Keeper == keeper);
 
+    /// <summary>The shop of a kind closest to a point, or null if there is none.</summary>
+    public static CastleShop Nearest(Kind kind, Vector3 from)
+    {
+        CastleShop best = null;
+        float bestDistance = float.MaxValue;
+        foreach (CastleShop shop in Shops)
+        {
+            if (shop == null || !shop.isActiveAndEnabled || shop.ShopKind != kind) continue;
+            float distance = (shop.transform.position - from).sqrMagnitude;
+            if (distance < bestDistance) { best = shop; bestDistance = distance; }
+        }
+        return best;
+    }
+
+    /// <summary>The shop of a kind closest to the player, for directions.</summary>
+    public static CastleShop Find(Kind kind) => Nearest(kind, PlayerView.Position());
+
+    /// <summary>What this shop sells.</summary>
     public Kind ShopKind { get; private set; }
     float range = 2.4f;
     bool numberKeys, hasRoom, entered;
@@ -472,6 +517,7 @@ public class CastleShop : MonoBehaviour
     HorseTackShop saddler;
     bool skinShop, rifleRack, packShop;
     HuntWeapon skinWeapon = HuntWeapon.Pistol;
+    /// <summary>The villager who runs the shop.</summary>
     public Villager Keeper { get; set; }
     Villager lighterKeeper => ShopKind == Kind.Guns ? Keeper : null;
     float nextKeeperStrike;
@@ -507,6 +553,10 @@ public class CastleShop : MonoBehaviour
             lighterKeeper.armR.localRotation = Quaternion.Euler(-85f, 0f, 0f);
     }
 
+    /// <summary>
+    /// True when the number keys belong to a shop (or furniture placement), so they don't switch hotbar
+    /// slots.
+    /// </summary>
     public static bool BlockingHotbar()
     {
         if (FurniturePlacement.Active)
@@ -518,12 +568,14 @@ public class CastleShop : MonoBehaviour
         return shop != null && shop.numberKeys && shop.Ready();
     }
 
+    /// <summary>True when the nearest shop is the butchery.</summary>
     public static bool AtButchery()
     {
         CastleShop shop = Closest();
         return shop != null && shop.ShopKind == Kind.Butchery;
     }
 
+    /// <summary>Sets up a shop of a kind with its use range, optionally building its stall.</summary>
     public void Setup(Kind kind, float useRange, bool buildStall = true)
     {
         ShopKind = kind;

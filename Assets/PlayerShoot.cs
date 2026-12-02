@@ -1,6 +1,10 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// Fire input: left click (or held click for automatic guns) fires the equipped gun, or shoots clay birds
+/// during the bird challenge.
+/// </summary>
 public class PlayerShoot : MonoBehaviour
 {
     public float range = 100f;

@@ -3,10 +3,15 @@ using UnityEngine;
 using UnityEditor;
 #endif
 
+/// <summary>
+/// Replaces each animal's placeholder shape with its real animated model, sizes it, sets up its animator
+/// and fits the hit collider to the body.
+/// </summary>
 public static class AnimalVisuals
 {
     public const string ModelChildName = "_AnimalModel";
 
+    /// <summary>Gives one animal its real model and hit collider.</summary>
     public static void Attach(Animal animal)
     {
         if (animal == null)
@@ -74,6 +79,7 @@ public static class AnimalVisuals
         }
     }
 
+    /// <summary>Gives every animal in the scene its real model.</summary>
     public static void AttachAllInScene()
     {
         Animal[] animals = Object.FindObjectsByType<Animal>(FindObjectsInactive.Exclude);
@@ -218,7 +224,10 @@ public static class AnimalVisuals
             return;
 
         animator.applyRootMotion = false;
-        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        // Skip posing the skeleton while no camera (player, scope or minimap) can see the animal.
+        // The state machine and timing keep running, so it is in the right pose the moment it
+        // comes into view. Movement is scripted, so off-screen animals still walk and flee.
+        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
         animator.keepAnimatorStateOnDisable = true;
         if (animator.avatar != null)
             return;

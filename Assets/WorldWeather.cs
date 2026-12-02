@@ -11,6 +11,7 @@ public class WorldWeather : MonoBehaviour
 {
     public static WorldWeather Instance;
 
+    /// <summary>Kinds of weather.</summary>
     public enum Kind
     {
         Clear,
@@ -19,9 +20,12 @@ public class WorldWeather : MonoBehaviour
         Fog
     }
 
+    /// <summary>The weather now.</summary>
     public Kind Current { get; private set; }
+    /// <summary>Name of the weather now, for the HUD.</summary>
     public string Label { get; private set; } = "Clear";
 
+    /// <summary>Changes the weather and its label.</summary>
     public void SetKind(Kind kind)
     {
         Current = kind;

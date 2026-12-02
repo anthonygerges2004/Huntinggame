@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 
 namespace HuntingGame.Survival
 {
+    /// <summary>
+    /// Clothing the hunter can own and wear. Values are bit flags, so several pieces can be worn together.
+    /// </summary>
     [System.Flags]
     public enum ClothingPiece { HuntingCoat = 1, Oilskin = 2, FieldVest = 4, WoolCap = 8, TrailCloak = 16, Scarf = 32, Sash = 64, Headband = 128, Poncho = 256, Greatcoat = 512 }
 
@@ -17,6 +20,7 @@ namespace HuntingGame.Survival
     {
         static readonly ProfilerMarker TickMarker = new ProfilerMarker("HuntingGame.Survival");
 
+        /// <summary>The player's survival stats.</summary>
         public static SurvivalStats Current { get; private set; }
 
         [SerializeField] SurvivalSettings settings;
@@ -41,23 +45,42 @@ namespace HuntingGame.Survival
         // Warnings are announced once when crossing a threshold.
         bool warnedHungry, warnedStarving, warnedThirsty, warnedDehydrated, warnedCold, warnedFreezing, warnedWet;
 
+        /// <summary>The tuning values in use (drain rates, nutrition, cold and wet limits).</summary>
         public SurvivalSettings Settings => settings;
 
+        /// <summary>Health as a fraction of maximum health, 0–1.</summary>
         public float Health01 => body == null || body.maxHealth <= 0f ? 0f : body.health / body.maxHealth;
+        /// <summary>Food reserve, from 0 (starving) to 1 (full).</summary>
         public float Hunger01 => food;
+        /// <summary>Water reserve, from 0 (dehydrated) to 1 (full).</summary>
         public float Water01 => water;
+        /// <summary>Body warmth, from 0 (freezing) to 1 (warm).</summary>
         public float Warmth01 => warmth;
+        /// <summary>How wet the clothes are, from 0 (dry) to 1 (soaked).</summary>
         public float Wet01 => wet;
 
         [SerializeField] ClothingPiece ownedClothes, wornClothes;
+        /// <summary>
+        /// Raised when clothing is put on or taken off, so the character model can update.
+        /// </summary>
         public event System.Action ClothingChanged;
+        /// <summary>True if the hunter owns this piece of clothing.</summary>
         public bool Owns(ClothingPiece piece) => (ownedClothes & piece) != 0;
+        /// <summary>True if the hunter is wearing this piece of clothing.</summary>
         public bool Wears(ClothingPiece piece) => (wornClothes & piece) != 0;
+        /// <summary>True if the hunter owns the hunting coat.</summary>
         public bool HasHuntingCoat => Owns(ClothingPiece.HuntingCoat);
+        /// <summary>True if the hunter owns the oilskin.</summary>
         public bool HasOilskin => Owns(ClothingPiece.Oilskin);
+        /// <summary>Gives the hunter the hunting coat and puts it on.</summary>
         public void GiveHuntingCoat() => Wear(ClothingPiece.HuntingCoat);
+        /// <summary>Gives the hunter the oilskin and puts it on.</summary>
         public void GiveOilskin() => Wear(ClothingPiece.Oilskin);
 
+        /// <summary>
+        /// Owns and puts on a piece of clothing. Only one outer layer (poncho, greatcoat or trail cloak) is
+        /// worn at a time.
+        /// </summary>
         public void Wear(ClothingPiece piece)
         {
             if (piece == ClothingPiece.Poncho || piece == ClothingPiece.Greatcoat || piece == ClothingPiece.TrailCloak)
@@ -67,28 +90,43 @@ namespace HuntingGame.Survival
             ClothingChanged?.Invoke();
         }
 
+        /// <summary>Takes off a piece of clothing (it stays owned).</summary>
         public void TakeOff(ClothingPiece piece)
         {
             wornClothes &= ~piece;
             ClothingChanged?.Invoke();
         }
 
+        /// <summary>True when food has run out.</summary>
         public bool Starving => food <= 0f;
+        /// <summary>True when food is below a quarter.</summary>
         public bool Hungry => food < 0.25f;
+        /// <summary>True when water has run out.</summary>
         public bool Dehydrated => water <= 0f;
+        /// <summary>True when water is below a quarter.</summary>
         public bool Thirsty => water < 0.25f;
+        /// <summary>True when warmth is below the freezing limit in the settings.</summary>
         public bool Freezing => warmth < settings.freezingBelow;
+        /// <summary>True when warmth is below 35%.</summary>
         public bool Cold => warmth < 0.35f;
+        /// <summary>True when the clothes are more than 30% wet.</summary>
         public bool Wet => wet > 0.3f;
+        /// <summary>True while sick from eating raw meat.</summary>
         public bool Poisoned => poisonLeft > 0f;
+        /// <summary>True while recovering after being sick.</summary>
         public bool Recovering => recovering;
+        /// <summary>True while standing near a lit fire.</summary>
         public bool ByFire => byFire;
+        /// <summary>True when the hunter can drink from water nearby.</summary>
         public bool NearDrinkableWater => nearWater;
 
         // Shared continuous state drives gameplay and the visible body pose.
         public float Fatigue01 { get; private set; }
+        /// <summary>How much the hunter is shivering from cold and wet, 0–1.</summary>
         public float Shiver01 { get; private set; }
+        /// <summary>Walking speed multiplier from fatigue (down to 68% when exhausted).</summary>
         public float MoveSpeedMultiplier => 1f - 0.32f * Fatigue01;
+        /// <summary>Stamina recovery multiplier from fatigue (down to 20% when exhausted).</summary>
         public float StaminaRecoveryMultiplier => 1f - 0.8f * Fatigue01;
 
         void UpdateFatigue(float dt)
@@ -121,11 +159,13 @@ namespace HuntingGame.Survival
 
         // ------------------------------------------------------------ eating & drinking
 
+        /// <summary>Eats a cooked meal.</summary>
         public void EatMeal()
         {
             EatCooked();
         }
 
+        /// <summary>Eats cooked meat: restores food and some health.</summary>
         public void EatCooked()
         {
             food = Mathf.Min(1f, food + settings.cookedMeatNutrition);
@@ -146,11 +186,13 @@ namespace HuntingGame.Survival
             return true;
         }
 
+        /// <summary>Warms the body by an amount (from a fire, for example).</summary>
         public void Warm(float amount)
         {
             warmth = Mathf.Clamp01(warmth + Mathf.Max(0f, amount));
         }
 
+        /// <summary>Drinks, restoring water by an amount.</summary>
         public void Drink(float amount)
         {
             water = Mathf.Min(1f, water + amount);
@@ -411,8 +453,14 @@ namespace HuntingGame.Survival
     /// </summary>
     public static class SurvivalFatigueFuzzy
     {
+        /// <summary>
+        /// Fatigue (0–1, slows walking and stamina recovery) and shiver (0–1, shakes the body).
+        /// </summary>
         public struct Result { public float fatigue; public float shiver; }
 
+        /// <summary>
+        /// Runs the 16 fuzzy rules on food, water, warmth and wetness and returns fatigue and shiver.
+        /// </summary>
         public static Result Evaluate(float food, float water, float warmth, float wetness)
         {
             float hungry = 1f - Ramp(food, 0f, 0.65f);
@@ -436,9 +484,16 @@ namespace HuntingGame.Survival
                 shiver = cold * (0.65f + 0.35f * wet) };
         }
 
+        /// <summary>
+        /// Moves a value toward a target, using a different speed when rising than when falling.
+        /// </summary>
         public static float Approach(float current, float target, float dt, float buildSeconds, float recoverySeconds)
             => Approach(current, target, dt, target > current ? buildSeconds : recoverySeconds);
 
+        /// <summary>
+        /// Moves a value toward a target smoothly (exponential approach), taking about the given seconds,
+        /// and keeps it within 0–1.
+        /// </summary>
         public static float Approach(float current, float target, float dt, float seconds)
         {
             if (dt <= 0f) return current;

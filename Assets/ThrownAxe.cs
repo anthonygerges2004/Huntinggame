@@ -1,6 +1,10 @@
 using HuntingGame.Wounds;
 using UnityEngine;
 
+/// <summary>
+/// A thrown axe in flight: physics, wounding an animal it hits, then lying where it lands until the player
+/// walks over to pick it up.
+/// </summary>
 public class ThrownAxe : MonoBehaviour
 {
     public float pickupRange = 3.5f;
@@ -9,6 +13,7 @@ public class ThrownAxe : MonoBehaviour
     bool landed;
     float age;
 
+    /// <summary>Throws the axe with a starting velocity and spin.</summary>
     public void Launch(Vector3 velocity, Vector3 spin)
     {
         BoxCollider flightCollider = AddCollider();

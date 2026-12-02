@@ -3,6 +3,10 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 
+/// <summary>
+/// Switches between first- and third-person cameras, keeps the third-person camera out of walls and hides
+/// the body or held tools that would block the first-person view.
+/// </summary>
 [DefaultExecutionOrder(50)]
 public class CameraViewSwitcher : MonoBehaviour
 {
@@ -29,13 +33,20 @@ public class CameraViewSwitcher : MonoBehaviour
     [SerializeField, Min(0.01f)] private float collisionRadius = 0.18f;
     [SerializeField] private LayerMask collisionMask = ~0;
 
+    /// <summary>The active camera switcher on the player.</summary>
     public static CameraViewSwitcher Instance { get; private set; }
+    /// <summary>True while the first-person view is active.</summary>
     public bool IsFirstPerson => isFirstPerson;
+    /// <summary>The player's camera, used for both views.</summary>
     public Camera PlayerCamera => playerCamera;
+    /// <summary>The eye position used by the first-person camera.</summary>
     public Transform EyePoint => eyePoint;
+    /// <summary>Lowest allowed look angle for the current view, in degrees.</summary>
     public float MinLookPitch => isFirstPerson ? -85f : minPitch;
+    /// <summary>Highest allowed look angle for the current view, in degrees.</summary>
     public float MaxLookPitch => isFirstPerson ? 85f : maxPitch;
 
+    /// <summary>Switches to third person, used when mounting a horse.</summary>
     public void PreferThirdPerson()
     {
         if (isFirstPerson)
@@ -273,6 +284,10 @@ public class CameraViewSwitcher : MonoBehaviour
         return from + direction * allowed;
     }
 
+    /// <summary>
+    /// Smooths the third-person camera distance. It snaps in at once when a wall gets close and eases back
+    /// out when the way is clear.
+    /// </summary>
     public static float FollowBoom(float current, float safeDistance, ref float velocity, float smoothTime, float deltaTime)
     {
         safeDistance = Mathf.Max(0f, safeDistance);
@@ -383,6 +398,10 @@ public class CameraViewSwitcher : MonoBehaviour
         return right != null ? right : left;
     }
 
+    /// <summary>
+    /// Collects the body renderers again after clothes or gear change, so first person hides the right
+    /// parts.
+    /// </summary>
     public void RefreshBodyRenderers()
     {
         var found = new List<Renderer>();

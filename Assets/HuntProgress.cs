@@ -9,6 +9,7 @@ public static class HuntProgress
 {
     // ---------------------------------------------------------------- ranks & perks
 
+    /// <summary>One career rank: its title, the XP needed to reach it, and the perk it unlocks.</summary>
     public struct Rank
     {
         public string title;
@@ -27,13 +28,18 @@ public static class HuntProgress
         new Rank { title = "APEX HUNTER", xp = 2200, perk = "PREDATOR SENSE", perkText = "Hunter's Instinct reaches 60% farther and recharges faster." },
     };
 
+    /// <summary>Total experience points earned.</summary>
     public static int Xp { get; private set; }
     public static int CoinsEarned;
     public static int PeltsSold;
+    /// <summary>Index of the current rank in <c>Ranks</c> (0 = Greenhorn).</summary>
     public static int RankIndex { get; private set; }
+    /// <summary>The current rank.</summary>
     public static Rank Current => Ranks[RankIndex];
+    /// <summary>True at the highest rank.</summary>
     public static bool IsMaxRank => RankIndex >= Ranks.Length - 1;
 
+    /// <summary>Progress from the current rank to the next, 0–1 (always 1 at the top rank).</summary>
     public static float RankProgress01
     {
         get
@@ -46,8 +52,10 @@ public static class HuntProgress
         }
     }
 
+    /// <summary>True if the hunter has reached the given rank index.</summary>
     public static bool Has(int rank) => RankIndex >= rank;
 
+    /// <summary>The rank index that unlocks a gun (0 = available from the start).</summary>
     public static int WeaponRank(HuntWeapon weapon)
     {
         switch (weapon)
@@ -60,15 +68,18 @@ public static class HuntProgress
         }
     }
 
+    /// <summary>True if the hunter's rank allows this gun. Some guns are always available.</summary>
     public static bool WeaponUnlocked(HuntWeapon weapon) => (weapon >= HuntWeapon.Carbine && weapon <= HuntWeapon.Ridge) || weapon >= HuntWeapon.Shotgun
         && weapon <= HuntWeapon.SMG && Has(WeaponRank(weapon));
 
+    /// <summary>Text explaining which rank a locked gun needs.</summary>
     public static string WeaponRequirement(HuntWeapon weapon)
     {
         int rank = WeaponRank(weapon);
         return "Requires rank " + (rank + 1) + " - " + Ranks[rank].title + " (" + Ranks[rank].xp + " XP).";
     }
 
+    /// <summary>Text announcing what a newly reached rank unlocks.</summary>
     public static string UnlockText(int rank)
     {
         HuntWeapon weapon;
@@ -85,15 +96,28 @@ public static class HuntProgress
 
     // Perk effects other systems read.
     public static float BreathMultiplier => Has(1) ? 1.4f : 1f;
+    /// <summary>Footstep loudness multiplier from the Light Step perk (rank 2).</summary>
     public static float FootstepNoise => Has(2) ? 0.75f : 1f;
+    /// <summary>Extra meat per kill from the Field Dressing perk (rank 3).</summary>
     public static int BonusMeat => Has(3) ? 1 : 0;
+    /// <summary>True when the Ice Veins perk (rank 4) removes buck fever.</summary>
     public static bool NoBuckFever => Has(4);
+    /// <summary>Scope sway multiplier from the Ice Veins perk (rank 4).</summary>
     public static float SwayMultiplier => Has(4) ? 0.75f : 1f;
+    /// <summary>
+    /// How far Hunter's Instinct reveals animals, in metres (farther with Predator Sense, rank 5).
+    /// </summary>
     public static float InstinctRange => Has(5) ? 160f : 100f;
+    /// <summary>
+    /// Seconds before Hunter's Instinct can be used again (shorter with Predator Sense, rank 5).
+    /// </summary>
     public static float InstinctCooldown => Has(5) ? 24f : 40f;
 
     // ---------------------------------------------------------------- journal
 
+    /// <summary>
+    /// Lifetime record for one kind of animal: kills and heaviest weight, shown in the journal.
+    /// </summary>
     public sealed class SpeciesRecord
     {
         public int kills;
@@ -105,6 +129,7 @@ public static class HuntProgress
 
     static readonly Dictionary<AnimalKind, SpeciesRecord> records = new Dictionary<AnimalKind, SpeciesRecord>();
 
+    /// <summary>The record for a kind of animal, created the first time it is asked for.</summary>
     public static SpeciesRecord RecordFor(AnimalKind kind)
     {
         if (!records.TryGetValue(kind, out SpeciesRecord r))
@@ -117,6 +142,7 @@ public static class HuntProgress
 
     // ---------------------------------------------------------------- contracts
 
+    /// <summary>A daily contract: what to hunt, how many are needed and how many are done.</summary>
     public sealed class Contract
     {
         public string text;
@@ -125,9 +151,14 @@ public static class HuntProgress
         public int reward;
         public HuntWeapon requiredWeapon;
         public System.Func<KillInfo, bool> counts;
+        /// <summary>True once enough animals have been taken for this contract.</summary>
         public bool Done => have >= need;
     }
 
+    /// <summary>
+    /// Everything about one kill that the career needs: the animal and its kind, where it was hit, the
+    /// distance, the gun, whether it was at night or while crouching, and its trophy tier.
+    /// </summary>
     public struct KillInfo
     {
         public Animal animal;
@@ -302,6 +333,7 @@ public static class HuntProgress
     }
 #endif
 
+    /// <summary>Adds XP and promotes the hunter through every rank it reaches.</summary>
     public static void AddXp(int amount)
     {
         if (amount <= 0)

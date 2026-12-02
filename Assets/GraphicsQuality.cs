@@ -34,6 +34,10 @@ public static class GraphicsQuality
 
     static int level = -1;
 
+    /// <summary>
+    /// The chosen preset, 0 (Very Low) to 4 (Very High). Saved between sessions; setting it applies it at
+    /// once.
+    /// </summary>
     public static int Level
     {
         get
@@ -53,12 +57,20 @@ public static class GraphicsQuality
 
     // Values the rest of the game reads (terrain and camera culling).
     public static float TreeDistance => TreeDistanceT[Level];
+    /// <summary>Distance where terrain trees switch to flat billboards, in metres.</summary>
     public static float TreeBillboard => TreeBillboardT[Level];
+    /// <summary>Most terrain trees drawn as full 3D meshes at once.</summary>
     public static int TreeMaximumFullLod => TreeFullLod[Level];
+    /// <summary>Distance grass and small plants are drawn to, in metres.</summary>
     public static float DetailDistance => DetailDistanceT[Level];
+    /// <summary>Grass and small-plant density, 0–1.</summary>
     public static float DetailDensity => DetailDensityT[Level];
+    /// <summary>Terrain mesh accuracy; lower values follow the true ground shape more closely.</summary>
     public static float PixelError => PixelErrorT[Level];
+    /// <summary>Camera view distance, in metres.</summary>
     public static float FarClip => FarClipT[Level];
+    /// <summary>How far shadows are drawn on this preset.</summary>
+    public static float ShadowCutoff => ShadowDistance[Level];
     /// <summary>Bloom, grain and colour fringing.</summary>
     public static bool RichPost => Level >= 2;
     /// <summary>Depth-of-field haze.</summary>
@@ -77,6 +89,9 @@ public static class GraphicsQuality
         Apply();
     }
 
+    /// <summary>
+    /// Applies the current preset to the render pipeline, quality settings, terrains and cameras.
+    /// </summary>
     public static void Apply()
     {
         int l = Level;

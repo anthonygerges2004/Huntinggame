@@ -29,6 +29,7 @@ public class ShotBlood : MonoBehaviour
     Material material;
     Mesh splashMesh;
 
+    /// <summary>Plays a blood spray at a hit point, optionally following a moving animal.</summary>
     public static void Play(Vector3 point, Vector3 normal, Transform stickTo)
     {
         GameObject root = new GameObject("BloodSpray");
@@ -192,6 +193,7 @@ public class ShotBlood : MonoBehaviour
         renderer.receiveShadows = true;
     }
 
+    /// <summary>Builds a flat round splash mesh used for blood drops.</summary>
     internal static Mesh MakeSplashMesh()
     {
         const int count = 28;

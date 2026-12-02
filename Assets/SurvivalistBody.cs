@@ -13,7 +13,9 @@ public class SurvivalistBody : MonoBehaviour
 
     Animator source;
     Transform body;
+    /// <summary>The visible character's right hand bone.</summary>
     public Transform VisibleRightHand => dstHand;
+    /// <summary>The visible character's animator (motion-capture clips).</summary>
     public Animator VisibleAnimator { get; private set; }
     HumanPoseHandler from;
     HumanPoseHandler to;
@@ -38,6 +40,9 @@ public class SurvivalistBody : MonoBehaviour
     static readonly int FreeFallId = Animator.StringToHash("FreeFall");
     static readonly int JumpId = Animator.StringToHash("Jump");
 
+    /// <summary>
+    /// Puts the Survivalist character model on the player. Returns false if the model can't be loaded.
+    /// </summary>
     public static bool Apply(Transform player)
     {
         if (player == null || player.GetComponent<SurvivalistBody>() != null)
@@ -177,6 +182,9 @@ public class SurvivalistBody : MonoBehaviour
         moves.SetBool(JumpId, motion.jumping);
     }
 
+    /// <summary>
+    /// Parameters for the motion-capture locomotion clips: speed, playback rate and jump/fall state.
+    /// </summary>
     public struct MotionState
     {
         public float speed, playback;
@@ -225,14 +233,16 @@ public class SurvivalistBody : MonoBehaviour
             bool riding = RideableHorse.IsRiding;
             bool acting = PlayerBodyAnimation.IsActing();
             bool throwing = PlayerBodyAnimation.ThrowTime >= 0f;
-            float fullTarget = PlayerMove.IsCrouching || riding || (acting && !throwing)
+            // Swimming has no mocap clip: the procedural stroke drives the whole body.
+            bool swimming = PlayerMove.Swimming && !riding;
+            float fullTarget = PlayerMove.IsCrouching || riding || swimming || (acting && !throwing)
                 ? 1f : DirectionalPoseWeight(localVelocity);
             bool weapon = !riding && (PlayerShotgun.IsEquipped || Inventory.RodInHand ||
                 (Inventory.AxeInHand && AxeSwing.HasAxe));
-            float upperTarget = weapon || riding || acting || CarcassBackCarry.IsCarrying ||
+            float upperTarget = weapon || riding || swimming || acting || CarcassBackCarry.IsCarrying ||
                 InventoryWorldDrop.CollectingWood ? 1f : 0f;
             var survival = HuntingGame.Survival.SurvivalStats.Current;
-            if (survival != null)
+            if (survival != null && !PlayerMove.IsMoving)
                 upperTarget = Mathf.Max(upperTarget, Mathf.Max(survival.Fatigue01, survival.Shiver01));
             float blend = 1f - Mathf.Exp(-12f * Time.deltaTime);
             fullPoseWeight = Mathf.Lerp(fullPoseWeight, fullTarget, blend);
@@ -247,7 +257,7 @@ public class SurvivalistBody : MonoBehaviour
                 float gait = PlayerShotgun.IsEquipped ? PlayerShotgun.Instance.WalkingCarry :
                     Mathf.Clamp01(new Vector2(localVelocity.x, localVelocity.z).magnitude / PlayerMove.WalkSpeed);
                 torsoWeight *= 1f - gait;
-                if (survival != null) torsoWeight = Mathf.Max(torsoWeight, Mathf.Max(survival.Fatigue01, survival.Shiver01));
+                if (survival != null && !PlayerMove.IsMoving) torsoWeight = Mathf.Max(torsoWeight, Mathf.Max(survival.Fatigue01, survival.Shiver01));
             }
             to.GetHumanPose(ref own);
             for (int i = 0; i < own.muscles.Length && i < pose.muscles.Length; i++)
@@ -288,6 +298,7 @@ public class SurvivalistBody : MonoBehaviour
     Transform drinkHead;
     float drinkElapsed;
 
+    /// <summary>Plays the drink-from-bottle animation.</summary>
     public void StartBottleSip()
     {
         if (dstHand == null || dstRightUpper == null || dstRightLower == null) return;
@@ -475,7 +486,8 @@ public class SurvivalistBody : MonoBehaviour
     {
         RideableHorse horse = RideableHorse.Mounted;
         float weight = horse != null ? 1f - Mathf.SmoothStep(0f, 1f, horse.MountProgress / 0.24f) : 1f;
-        if (weight <= 0f || (horse == null && controller != null && !controller.isGrounded))
+        // A swimmer floats: never pull the boots down onto the lake bed.
+        if (weight <= 0f || PlayerMove.Swimming || (horse == null && controller != null && !controller.isGrounded))
             return;
         float low = LowestContact();
         if (float.IsPositiveInfinity(low))
@@ -568,6 +580,7 @@ public class SurvivalistBody : MonoBehaviour
         public BoneWeight weights;
         public long key;
 
+        /// <summary>World position of this skinned point on the boot sole, from its bone weights.</summary>
         public Vector3 Position()
         {
             Vector3 p = Vector3.zero;
@@ -733,6 +746,10 @@ public class SurvivalistBody : MonoBehaviour
         Vector3 offset;
         bool mapped;
 
+        /// <summary>
+        /// Measures how a hand's palm sits relative to its wrist bone, so held items can be gripped in the
+        /// palm.
+        /// </summary>
         public CarryPalm(Transform hand, Transform index, Transform middle, Transform little, bool left)
         {
             mapped = HandAxeGrip.TryPalmFrame(hand, index, middle, little, out Vector3 center, out Quaternion worldFrame, left);
@@ -740,6 +757,10 @@ public class SurvivalistBody : MonoBehaviour
             offset = mapped ? hand.InverseTransformPoint(center) : Vector3.zero;
         }
 
+        /// <summary>
+        /// Turns the hand toward a grip rotation and shifts the arm target so the palm, not the wrist,
+        /// lands on the target.
+        /// </summary>
         public void Fit(Transform hand, Quaternion grip, float weight, ref Vector3 target)
         {
             if (!mapped || weight <= 0f) return;
@@ -747,11 +768,15 @@ public class SurvivalistBody : MonoBehaviour
             target -= hand.TransformVector(offset) * weight;
         }
 
+        /// <summary>World position of the palm centre.</summary>
         public Vector3 Center(Transform hand) => hand.TransformPoint(offset);
     }
 
     CarryPalm rightPalm, leftPalm;
 
+    /// <summary>
+    /// Moves the visible right hand toward a point while building a campfire and returns where it reached.
+    /// </summary>
     public Vector3 PlaceCampfireHand(Vector3 target, Quaternion grip, float weight)
     {
         if (dstHand == null) return target;
@@ -763,6 +788,7 @@ public class SurvivalistBody : MonoBehaviour
         return rightPalm.Center(dstHand);
     }
 
+    /// <summary>Puts the visible left hand on the fishing reel's crank knob.</summary>
     public void PlaceReelHand(Vector3 knob, Quaternion rotation)
     {
         if (dstLeftHand == null) return;
@@ -776,6 +802,15 @@ public class SurvivalistBody : MonoBehaviour
         Quaternion palm = hand.rotation;
         CarcassBackCarry.SolveArm(upper, lower, hand, target, elbowHint, 1f);
         hand.rotation = palm;
+    }
+
+    /// <summary>
+    /// True for renderers of the old placeholder rig that stay hidden under the visible character.
+    /// </summary>
+    public bool IsHiddenSourceRenderer(Renderer renderer)
+    {
+        return source != null && body != null && renderer.transform.IsChildOf(source.transform)
+            && !renderer.transform.IsChildOf(body) && !IsGun(renderer.transform);
     }
 
     void HideOldRig()

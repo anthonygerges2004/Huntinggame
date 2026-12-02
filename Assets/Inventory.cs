@@ -7,6 +7,11 @@ using HuntingGame.Wounds;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// The hunter's bag and hotbar: item slots and stacking, meat (raw, cooked, spoiled) with spoilage and
+/// fuzzy pricing, fish, wood, coins, guns and skins, the lighter, carried carcasses, and on-screen notices.
+/// The bag screen and other parts live in the other Inventory partial files.
+/// </summary>
 public partial class Inventory : MonoBehaviour
 {
     enum ItemKind
@@ -54,13 +59,15 @@ public partial class Inventory : MonoBehaviour
     {
         get
         {
-            if (Instance == null || CarcassBackCarry.IsCarrying) return false;
+            if (Instance == null || CarcassBackCarry.IsCarrying || PlayerMove.Swimming) return false;
             int i = Instance.selectedHotbar;
             return i >= 0 && i < Instance.slots.Length && Instance.slots[i].count > 0 && Instance.slots[i].kind == ItemKind.FishingRod;
         }
     }
 
+    /// <summary>Number of raw fish carried.</summary>
     public int RawFishCount => CountItems(ItemKind.RawFish);
+    /// <summary>Number of cooked fish carried.</summary>
     public int CookedFishCount => CountItems(ItemKind.CookedFish);
 
     int CountItems(ItemKind kind)
@@ -77,6 +84,7 @@ public partial class Inventory : MonoBehaviour
         return amount > 0 && GetSpaceFor(ItemKind.RawFish) >= amount && AddItem(ItemKind.RawFish, amount) == amount;
     }
 
+    /// <summary>Cooks one raw fish. Returns false if there is none or no room for the cooked fish.</summary>
     public bool CookOneFish()
     {
         if (CountItems(ItemKind.RawFish) <= 0)
@@ -110,7 +118,7 @@ public partial class Inventory : MonoBehaviour
     {
         get
         {
-            if (CarcassBackCarry.IsCarrying) return false;
+            if (CarcassBackCarry.IsCarrying || PlayerMove.Swimming) return false;
             if (Instance == null)
                 return true;
             int i = Instance.selectedHotbar;
@@ -130,7 +138,11 @@ public partial class Inventory : MonoBehaviour
 
     [Tooltip("Starter matches: each lights one fire, so the first nights are survivable before a lighter is bought.")]
     public int matches = 3;
+    /// <summary>
+    /// True if the lighter can light a fire: it is owned, or rented and the rental hasn't run out.
+    /// </summary>
     public bool LighterLit => ownsLighter || (rentedLighter && lighterSeconds > 0f);
+    /// <summary>True if a fire can be lit with the lighter or with matches.</summary>
     public bool LighterWorks => LighterLit || matches > 0;
 
     /// <summary>Uses a match if there is no working lighter. Returns a line to show, or null.</summary>
@@ -143,11 +155,13 @@ public partial class Inventory : MonoBehaviour
             ? "Struck a match. " + matches + (matches == 1 ? " match" : " matches") + " left."
             : "That was your last match. Buy or rent a lighter at the castle gun shop.";
     }
+    /// <summary>True while a rented lighter still has to be returned.</summary>
     public bool LighterDueBack => rentedLighter && !ownsLighter;
 
     public const float LighterRentSeconds = 180f;
     [Tooltip("Real minutes raw meat stays fresh. Cooked meat keeps.")]
     public float rawMeatFreshMinutes = 6f;
+    /// <summary>Seconds before raw meat spoils.</summary>
     public float meatSpoilSeconds => Mathf.Max(0.1f, rawMeatFreshMinutes) * 60f;
     float rawConfirmUntil;
     public int maxStackSize = 64;
@@ -171,6 +185,7 @@ public partial class Inventory : MonoBehaviour
     /// <summary>The bag itself, not counting the pause menu.</summary>
     public bool BagOpen => inventoryOpen;
 
+    /// <summary>Closes the bag screen, putting back any item being dragged.</summary>
     public void CloseBag()
     {
         if (!inventoryOpen)
@@ -322,6 +337,7 @@ public partial class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>Adds raw meat and restarts the spoil timer.</summary>
     public void AddMeat(int amount)
     {
         int added = AddItem(ItemKind.RawMeat, amount);
@@ -341,26 +357,31 @@ public partial class Inventory : MonoBehaviour
         return added;
     }
 
+    /// <summary>Adds wood.</summary>
     public void AddWood(int amount)
     {
         AddItem(ItemKind.Wood, amount);
     }
 
+    /// <summary>Adds cooked meat.</summary>
     public void AddCookedMeat(int amount)
     {
         AddItem(ItemKind.CookedMeat, amount);
     }
 
+    /// <summary>Adds spoiled meat (used as bait).</summary>
     public void AddSpoiledMeat(int amount)
     {
         AddItem(ItemKind.SpoiledMeat, amount);
     }
 
+    /// <summary>Removes spoiled meat. Returns false if there isn't enough.</summary>
     public bool RemoveSpoiledMeat(int amount)
     {
         return amount > 0 && spoiledMeat >= amount && RemoveItem(ItemKind.SpoiledMeat, amount) == amount;
     }
 
+    /// <summary>Uses wood. Returns false if there isn't enough.</summary>
     public bool UseWood(int amount)
     {
         if (amount <= 0)
@@ -370,6 +391,10 @@ public partial class Inventory : MonoBehaviour
         return RemoveItem(ItemKind.Wood, amount) == amount;
     }
 
+    /// <summary>
+    /// Cooks one piece of raw meat, or a fish if there is no meat. Returns false if nothing could be
+    /// cooked.
+    /// </summary>
     public bool CookOneMeat()
     {
         if (meat <= 0)
@@ -393,6 +418,7 @@ public partial class Inventory : MonoBehaviour
         return true;
     }
 
+    /// <summary>Eats one piece of cooked meat. Returns false if there is none.</summary>
     public bool EatCookedMeat()
     {
         return EatCookedMeatAt(FirstMeatSlot(true));
@@ -477,6 +503,7 @@ public partial class Inventory : MonoBehaviour
         ShowNotice(sick ? "That raw meat made you sick. Food poisoning!" : "Ate raw meat. You got lucky this time.");
     }
 
+    /// <summary>Removes one piece of meat to sell, cooked first. Returns false if there is none.</summary>
     public bool RemoveOneSellableMeat()
     {
         if (RemoveItem(ItemKind.CookedMeat, 1) == 1)
@@ -485,6 +512,10 @@ public partial class Inventory : MonoBehaviour
         return RemoveItem(ItemKind.RawMeat, 1) == 1;
     }
 
+    /// <summary>
+    /// Sells one piece of meat (cooked first) to the camp trader for wood. Returns false if there is no
+    /// meat or no room for the wood.
+    /// </summary>
     public bool TrySellMeatForWood(int price)
     {
         if (price <= 0)
@@ -534,6 +565,9 @@ public partial class Inventory : MonoBehaviour
         return index < 0 ? 0 : MeatPriceFuzzy.Price(slots[index].meatSource, cooked);
     }
 
+    /// <summary>
+    /// Sells one piece of meat for coins and returns the amount earned. Returns false if there is none.
+    /// </summary>
     public bool TrySellMeatForCoins(bool cooked, out int earned)
     {
         earned = MeatSalePrice(cooked);
@@ -544,6 +578,10 @@ public partial class Inventory : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Wood the trader pays for the next piece of meat, adjusted by the fuzzy meat price. Returns 0 if
+    /// there is no meat.
+    /// </summary>
     public int MeatTradePrice(bool cooked, int baseWood)
     {
         int index = FirstMeatSlot(cooked);
@@ -683,6 +721,9 @@ public partial class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Shows a short message on screen. Messages during the opening film are held and shown afterwards.
+    /// </summary>
     public void ShowNotice(string text)
     {
         // Nothing interrupts the opening film: hold messages and replay them after it.
@@ -722,6 +763,7 @@ public partial class Inventory : MonoBehaviour
         ScreenText.Centered(GunAdvisor.Line, y, 20);
     }
 
+    /// <summary>Hotbar key number holding a gun, or 0 if it's not on the hotbar.</summary>
     public int HotbarKeyFor(HuntWeapon weapon)
     {
         if (weapon == HuntWeapon.None)
@@ -735,6 +777,7 @@ public partial class Inventory : MonoBehaviour
 
     Slot ItemAt(int index) => dragging && index == dragFromIndex ? draggedSlot : slots[index];
 
+    /// <summary>The gun in a hotbar slot, or None.</summary>
     public HuntWeapon HotbarGun(int index)
     {
         if (index < 0 || index >= GridColumns) return HuntWeapon.None;
@@ -742,6 +785,7 @@ public partial class Inventory : MonoBehaviour
         return slot.count > 0 ? ToWeapon(slot.kind) : HuntWeapon.None;
     }
 
+    /// <summary>Number of guns on the hotbar.</summary>
     public int CarriedGunCount
     {
         get
@@ -941,6 +985,7 @@ public partial class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>Selects a hotbar slot (-1 for empty hands) and takes out its item.</summary>
     public void SelectHotbar(int index, bool announce)
     {
         if (index < -1 || index >= GridColumns)
@@ -950,6 +995,10 @@ public partial class Inventory : MonoBehaviour
         ApplySelectedWeapon(announce);
     }
 
+    /// <summary>
+    /// Takes out the item in the selected hotbar slot. Guns stay on the backpack while riding, swimming or
+    /// carrying a carcass.
+    /// </summary>
     public void ApplySelectedWeapon(bool announce)
     {
         HuntWeapon weapon = HuntWeapon.None;
@@ -970,6 +1019,11 @@ public partial class Inventory : MonoBehaviour
         {
             weapon = HuntWeapon.None;
             line = "Gun secured on the backpack.";
+        }
+        if (PlayerMove.Swimming && weapon != HuntWeapon.None)
+        {
+            weapon = HuntWeapon.None;
+            line = "Gun secured on the backpack while you swim.";
         }
         if (CarcassBackCarry.IsCarrying)
         {
@@ -1016,6 +1070,7 @@ public partial class Inventory : MonoBehaviour
         SelectHotbar(stow ? -1 : key, true);
     }
 
+    /// <summary>Buys the lighter for good. Returns false if it is already owned.</summary>
     public bool BuyLighter()
     {
         if (ownsLighter)
@@ -1028,6 +1083,10 @@ public partial class Inventory : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Rents the lighter for a limited time (LighterRentSeconds). Returns false if one is already owned or
+    /// rented.
+    /// </summary>
     public bool BeginLighterRental()
     {
         if (ownsLighter || rentedLighter)
@@ -1039,6 +1098,7 @@ public partial class Inventory : MonoBehaviour
         return true;
     }
 
+    /// <summary>Returns a rented lighter. Returns false if there is none to return.</summary>
     public bool ReturnLighter()
     {
         if (!rentedLighter || ownsLighter)
@@ -1067,6 +1127,7 @@ public partial class Inventory : MonoBehaviour
         ShowNotice("Lighter overdue! The gun shop owner will attack if you approach. Press 6 at his shop to return it.");
     }
 
+    /// <summary>True if the gun is anywhere in the bag or hotbar (or being dragged).</summary>
     public bool OwnsWeapon(HuntWeapon weapon)
     {
         if (weapon == HuntWeapon.None) return false;
@@ -1081,6 +1142,10 @@ public partial class Inventory : MonoBehaviour
         return false;
     }
 
+    /// <summary>
+    /// Adds a gun to the bag. Guns from the shop skip the rank requirement. Returns false if it's locked,
+    /// already owned or there's no room.
+    /// </summary>
     public bool TryAddWeapon(HuntWeapon weapon, bool fromShop = false)
     {
         if (weapon == HuntWeapon.None || (!fromShop && !HuntProgress.WeaponUnlocked(weapon)) || OwnsWeapon(weapon))
@@ -1110,11 +1175,15 @@ public partial class Inventory : MonoBehaviour
         return AddItem(kind, 1) == 1;
     }
 
+    /// <summary>Adds wood and returns how much fitted.</summary>
     public int GiveWood(int amount)
     {
         return AddItem(ItemKind.Wood, amount);
     }
 
+    /// <summary>
+    /// Adds raw meat (with its animal's weight and shot place for pricing) and returns how much fitted.
+    /// </summary>
     public int GiveRawMeat(int amount, MeatSource source = default)
     {
         int added = AddItem(ItemKind.RawMeat, amount, source);
@@ -1123,41 +1192,49 @@ public partial class Inventory : MonoBehaviour
         return added;
     }
 
+    /// <summary>Adds cooked meat and returns how much fitted.</summary>
     public int GiveCooked(int amount, MeatSource source = default)
     {
         return AddItem(ItemKind.CookedMeat, amount, source);
     }
 
+    /// <summary>Adds bait (spoiled meat) and returns how much fitted.</summary>
     public int GiveBait(int amount)
     {
         return AddItem(ItemKind.SpoiledMeat, amount);
     }
 
+    /// <summary>Removes raw meat. Returns false if there isn't enough.</summary>
     public bool SpendRaw(int amount)
     {
         return amount > 0 && meat >= amount && RemoveItem(ItemKind.RawMeat, amount) == amount;
     }
 
+    /// <summary>Removes cooked meat. Returns false if there isn't enough.</summary>
     public bool SpendCooked(int amount)
     {
         return amount > 0 && cookedMeat >= amount && RemoveItem(ItemKind.CookedMeat, amount) == amount;
     }
 
+    /// <summary>How much more wood fits in the bag.</summary>
     public int SpaceForWood()
     {
         return GetSpaceFor(ItemKind.Wood);
     }
 
+    /// <summary>How much more raw meat fits in the bag.</summary>
     public int SpaceForRaw()
     {
         return GetSpaceFor(ItemKind.RawMeat);
     }
 
+    /// <summary>How much more cooked meat fits in the bag.</summary>
     public int SpaceForCooked()
     {
         return GetSpaceFor(ItemKind.CookedMeat);
     }
 
+    /// <summary>How much more bait fits in the bag.</summary>
     public int SpaceForBait()
     {
         return GetSpaceFor(ItemKind.SpoiledMeat);
@@ -1253,6 +1330,7 @@ public partial class Inventory : MonoBehaviour
             InventoryWorldDrop.Spawn(origin, kind.ToString(), amount, source);
     }
 
+    /// <summary>Seconds until the raw meat spoils, or 0 if there is none.</summary>
     public float SpoilSecondsLeft()
     {
         return meat > 0 ? spoilTimer : 0f;

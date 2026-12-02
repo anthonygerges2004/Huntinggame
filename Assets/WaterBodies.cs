@@ -1,6 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+/// <summary>
+/// Lakes and rivers: water height, currents, swimming depth, and where shots and casts cross the water
+/// surface.
+/// </summary>
 public static class WaterBodies
 {
     public const float SwimDepth = 1.4f;
@@ -23,6 +27,7 @@ public static class WaterBodies
         return Object.FindObjectsByType<RiverWater>(FindObjectsInactive.Exclude);
     }
 
+    /// <summary>Height of the terrain at a point, or the lowest number if there is no terrain.</summary>
     public static float GroundY(Vector3 position)
     {
         Terrain terrain = WorldGround.TerrainAt(position);
@@ -31,6 +36,7 @@ public static class WaterBodies
         return terrain.SampleHeight(position) + terrain.transform.position.y;
     }
 
+    /// <summary>Water surface height and current at a point, if the point is over a lake or river.</summary>
     public static bool SurfaceAt(Vector3 position, float margin, out float surfaceY, out Vector3 current)
     {
         current = Vector3.zero;
@@ -53,6 +59,9 @@ public static class WaterBodies
         return false;
     }
 
+    /// <summary>
+    /// True if the point is in water deep enough to swim, and returns the surface height and current.
+    /// </summary>
     public static bool TryGetSwim(Vector3 position, out float surfaceY, out Vector3 current)
     {
         if (!SurfaceAt(position, 0.5f, out surfaceY, out current))
@@ -62,6 +71,7 @@ public static class WaterBodies
         return GroundY(position) < surfaceY - SwimDepth;
     }
 
+    /// <summary>True if the point is in or right at the edge of water.</summary>
     public static bool InsideWater(Vector3 position)
     {
         if (!SurfaceAt(position, 0f, out float surfaceY, out _))
@@ -69,6 +79,7 @@ public static class WaterBodies
         return GroundY(position) <= surfaceY + 0.45f;
     }
 
+    /// <summary>True if the point is below the water surface (and above the ground).</summary>
     public static bool Underwater(Vector3 position)
     {
         if (!SurfaceAt(position, 0f, out float surfaceY, out _))
@@ -110,6 +121,10 @@ public static class WaterBodies
         return fraction <= 1f;
     }
 
+    /// <summary>
+    /// Where a line segment crosses a plane, as a fraction of the way from start to end. Returns false if
+    /// it doesn't cross.
+    /// </summary>
     public static bool SegmentPlane(Vector3 start, Vector3 end, Vector3 anchor, Vector3 normal, out float fraction)
     {
         float denominator = Vector3.Dot(normal, end - start);

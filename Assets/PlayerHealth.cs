@@ -4,15 +4,21 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 
+/// <summary>
+/// The hunter's health, damage, healing and death screen. Adds the survival stats (hunger, thirst, fatigue,
+/// cold) to the player.
+/// </summary>
 public class PlayerHealth : MonoBehaviour
 {
     public static PlayerHealth Instance;
     public float maxHealth = 100f;
     public float health = 100f;
+    /// <summary>True once health has reached zero.</summary>
     public bool isDead { get; private set; }
 
     // Time of the last damage; natural healing waits a while after being hurt.
     public float LastDamageTime { get; private set; } = -999f;
+    /// <summary>What killed the player, shown on the death screen.</summary>
     public string CauseOfDeath { get; private set; } = "";
 
     private bool deathScreenCreated = false;
@@ -28,11 +34,15 @@ public class PlayerHealth : MonoBehaviour
             gameObject.AddComponent<SurvivalStats>();
     }
 
+    /// <summary>Applies damage with the generic cause "Injuries".</summary>
     public void TakeDamage(float amount)
     {
         TakeDamage(amount, "Injuries");
     }
 
+    /// <summary>
+    /// Applies damage and remembers the cause for the death screen. Kills the player at zero health.
+    /// </summary>
     public void TakeDamage(float amount, string cause)
     {
         if (isDead || amount <= 0f)
@@ -48,6 +58,7 @@ public class PlayerHealth : MonoBehaviour
             Die();
     }
 
+    /// <summary>Restores health, capped at the maximum. Does nothing after death.</summary>
     public void Heal(float amount)
     {
         if (isDead || amount <= 0f)

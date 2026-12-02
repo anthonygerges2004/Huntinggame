@@ -1,7 +1,13 @@
 using UnityEngine;
 
+/// <summary>
+/// One place to ask where the player is and where they are looking, in either camera view.
+/// </summary>
 public static class PlayerView
 {
+    /// <summary>
+    /// The camera the player sees through (first or third person), with fallbacks to the main camera.
+    /// </summary>
     public static Camera GetCamera()
     {
         if (CameraViewSwitcher.Instance != null && CameraViewSwitcher.Instance.PlayerCamera != null)
@@ -11,6 +17,7 @@ public static class PlayerView
         return Object.FindAnyObjectByType<Camera>();
     }
 
+    /// <summary>The player's root transform (the capsule), or null if there is no player yet.</summary>
     public static Transform Body()
     {
         if (PlayerHealth.Instance != null)
@@ -20,17 +27,20 @@ public static class PlayerView
         return null;
     }
 
+    /// <summary>The player's position, or the world origin if there is no player.</summary>
     public static Vector3 Position()
     {
         Transform body = Body();
         return body != null ? body.position : Vector3.zero;
     }
 
+    /// <summary>True when the first-person camera is active.</summary>
     public static bool IsFirstPerson()
     {
         return CameraViewSwitcher.Instance != null && CameraViewSwitcher.Instance.IsFirstPerson;
     }
 
+    /// <summary>Where shots start: the camera in first person, the hunter's chest in third person.</summary>
     public static Vector3 AimOrigin()
     {
         if (IsFirstPerson())
@@ -48,6 +58,10 @@ public static class PlayerView
         return fallback != null ? fallback.transform.position : Vector3.zero;
     }
 
+    /// <summary>
+    /// Direction a shot travels. In third person it aims from the chest at whatever is under the crosshair,
+    /// so bullets land where the player is looking.
+    /// </summary>
     public static Vector3 AimDirection()
     {
         // Converge the body-origin shot on the camera crosshair in third person.
@@ -94,6 +108,7 @@ public static class PlayerView
         return Quaternion.Euler(pitch, body.eulerAngles.y, 0f) * Vector3.forward;
     }
 
+    /// <summary>Ray from <c>AimOrigin</c> along <c>AimDirection</c>.</summary>
     public static Ray AimRay()
     {
         return new Ray(AimOrigin(), AimDirection());

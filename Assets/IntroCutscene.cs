@@ -25,6 +25,9 @@ public class IntroCutscene : MonoBehaviour
     public const string Title = "HUNTING GROUNDS";
     public const string Credit = "A GAME BY JOSEPH CHAMOUN & ANTHONY GERGES";
 
+    /// <summary>
+    /// True while the opening film is playing. Gameplay, HUD prompts and notices wait until it ends.
+    /// </summary>
     public static bool Playing { get; private set; }
 
     sealed class Shot
@@ -37,6 +40,106 @@ public class IntroCutscene : MonoBehaviour
         public string caption, title, subtitle, finale;
         public bool groundHug;          // keep a fixed height over the ground (low glides)
         public float hugHeight = 2f;
+    }
+
+    /// <summary>
+    /// Acting layer for one person in the opening conversation. Every frame it blends toward its
+    /// targets instead of jumping: breathing and a slow weight shift, eased head turns, speech
+    /// gestures, a lip-sync that opens fast and closes softly, and natural blinks.
+    /// </summary>
+    sealed class Performer
+    {
+        public readonly Villager actor;
+        readonly Transform mouth;
+        readonly Transform[] eyes;
+        readonly Vector3 bodyRest;
+        readonly Vector3[] eyeScale;
+        readonly float seed;
+        readonly System.Random rng;
+
+        public Vector3 headEuler;          // where the head should point, local Euler angles
+        public Quaternion? headWorld;      // or a world rotation to look along (overrides headEuler)
+        public float talk;                 // 0..1 mouth target from the voice
+        public float gesture;              // 0..1 how animated the hands are
+        public bool posed;                 // body and right arm driven by a scripted move (the throw)
+
+        Quaternion head;
+        float mouthNow, gestureNow, nextBlink, blinkStart = -1f, emphasis;
+
+        /// <summary>
+        /// Prepares a character for acting: remembers its rest pose and finds its eyes for blinking.
+        /// </summary>
+        public Performer(Villager actor, Transform mouth, float seed)
+        {
+            this.actor = actor;
+            this.mouth = mouth;
+            this.seed = seed;
+            rng = new System.Random((int)(seed * 1000f));
+            bodyRest = actor.body.localPosition;
+            head = actor.head.localRotation;
+            var found = new List<Transform>();
+            foreach (Transform part in actor.head)
+            {
+                Vector3 p = part.localPosition;
+                if (Mathf.Abs(Mathf.Abs(p.x) - 0.055f) < 0.01f && Mathf.Abs(p.y - 0.17f) < 0.01f && p.z > 0.1f)
+                    found.Add(part);
+            }
+            eyes = found.ToArray();
+            eyeScale = new Vector3[eyes.Length];
+            for (int i = 0; i < eyes.Length; i++) eyeScale[i] = eyes[i].localScale;
+            nextBlink = Time.unscaledTime + 0.8f + seed;
+        }
+
+        static float Ease(float speed, float dt) => 1f - Mathf.Exp(-speed * dt);
+
+        /// <summary>
+        /// Moves the character one frame toward its targets: breathing, weight shift, head turn, gestures,
+        /// lip-sync and blinks.
+        /// </summary>
+        public void Tick(float dt)
+        {
+            float time = Time.unscaledTime + seed * 7f;
+            float breath = Mathf.Sin(time * 1.65f);             // ~16 breaths a minute
+            float sway = Mathf.Sin(time * 0.37f) + 0.4f * Mathf.Sin(time * 0.83f + 1.3f);
+
+            // Lip-sync: open quickly on a syllable, close a little slower, never flicker.
+            float open = Mathf.Clamp01(talk);
+            mouthNow = Mathf.Lerp(mouthNow, open, Ease(open > mouthNow ? 28f : 14f, dt));
+            mouth.localScale = new Vector3(0.064f - mouthNow * 0.013f, 0.01f + mouthNow * 0.043f, 0.017f);
+            // Loud syllables give a small head emphasis, as people do when they stress a word.
+            emphasis = Mathf.Lerp(emphasis, Mathf.Max(0f, open - 0.45f), Ease(open > emphasis ? 10f : 4f, dt));
+
+            // Chest rises with each breath; the weight drifts gently between the feet.
+            actor.body.localPosition = bodyRest + new Vector3(0.006f * sway, 0.005f * (breath + 1f), 0f);
+            if (!posed)
+                actor.body.localRotation = Quaternion.Euler(0.7f * breath, 1.2f * sway, 1.1f * sway);
+
+            // Head eases toward its target like a real neck: fast start, soft landing.
+            Quaternion want = headWorld.HasValue
+                ? Quaternion.Inverse(actor.head.parent.rotation) * headWorld.Value
+                : Quaternion.Euler(headEuler);
+            head = Quaternion.Slerp(head, want, Ease(headWorld.HasValue ? 9f : 6f, dt));
+            actor.head.localRotation = head * Quaternion.Euler(5f * emphasis + 0.6f * breath, 0f, 0f);
+
+            // Hands: relaxed at the sides, lifting into an open gesture while speaking.
+            gestureNow = Mathf.Lerp(gestureNow, Mathf.Clamp01(gesture), Ease(gesture > gestureNow ? 5f : 3f, dt));
+            float g = gestureNow;
+            float beat = Mathf.Sin(time * 3.1f) * 0.5f + Mathf.Sin(time * 4.7f + 0.8f) * 0.3f;
+            if (!posed)
+                actor.armR.localRotation = Quaternion.Euler(-(34f + 7f * beat) * g - 1.5f * breath, -14f * g, 5f + 9f * g + breath);
+            actor.armL.localRotation = Quaternion.Euler(-(12f + 4f * beat) * g * 0.6f + 1.2f * breath, 6f * g, -5f - 4f * g - breath);
+
+            // Blink every few seconds (sometimes twice), about 130 ms each.
+            float now = Time.unscaledTime;
+            if (now >= nextBlink)
+            {
+                blinkStart = now;
+                nextBlink = now + (rng.NextDouble() < 0.2 ? 0.3f : 2.2f + (float)rng.NextDouble() * 3.4f);
+            }
+            float shut = blinkStart >= 0f ? Mathf.Sin(Mathf.PI * Mathf.Clamp01((now - blinkStart) / 0.13f)) : 0f;
+            for (int i = 0; i < eyes.Length; i++)
+                eyes[i].localScale = new Vector3(eyeScale[i].x, eyeScale[i].y * (1f - 0.9f * shut), eyeScale[i].z);
+        }
     }
 
     Camera cine;
@@ -292,6 +395,8 @@ public class IntroCutscene : MonoBehaviour
         data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
         data.antialiasingQuality = AntialiasingQuality.High;
         if (playerCam != null) { playerCam.enabled = false; paused.Add(playerCam); }
+        // Villagers and horses decide whether to draw by distance from this camera now.
+        GameCulling.ViewOverride = cine;
     }
 
     void Release()
@@ -299,6 +404,7 @@ public class IntroCutscene : MonoBehaviour
         foreach (Behaviour b in paused)
             if (b != null) b.enabled = true;
         paused.Clear();
+        if (GameCulling.ViewOverride == cine) GameCulling.ViewOverride = null;
         if (cine != null) Destroy(cine.gameObject);
         if (lens != null) Destroy(lens.gameObject);
         if (lensProfile != null) Destroy(lensProfile);
@@ -411,13 +517,17 @@ public class IntroCutscene : MonoBehaviour
         subtitle.anchorMin = new Vector2(0.10f, 0.04f);
         subtitle.anchorMax = new Vector2(0.90f, 0.23f);
         prologueText.outlineWidth = 0.15f;
-        yield return OpeningThrow(stage.transform, father, daughter, earth, eyes);
+        var her = new Performer(daughter, daughterMouth, 0.31f);
+        var him = new Performer(father, fatherMouth, 1.73f);
+        yield return OpeningThrow(stage.transform, him, her, earth, eyes);
+        // Facing each other: she turns left toward him and looks up a little, he turns right and looks down.
+        Vector3 herToHim = new Vector3(-3f, -27f, 0f), himToHer = new Vector3(4f, 27f, 0f);
+        float level = 0f;
         for (int i = 0; i < lines.Length && !skipping; i++)
         {
             bool girl = i < 2;
-            Villager speaker = girl ? daughter : father;
-            Villager listener = girl ? father : daughter;
-            Transform mouth = girl ? daughterMouth : fatherMouth;
+            Performer speaker = girl ? her : him;
+            Performer listener = girl ? him : her;
             voice.clip = Resources.Load<AudioClip>("VillagerVoices/Opening" + i);
             voice.panStereo = girl ? -0.15f : 0.15f;
             if (voice.clip != null) voice.Play();
@@ -425,40 +535,60 @@ public class IntroCutscene : MonoBehaviour
             prologueText.text = lines[i];
             prologueText.alpha = 1f;
             bool twoShot = i == 0 || i == 3;
-            Vector3 focus = twoShot ? eyes : Vector3.Lerp(eyes, speaker.head.position + Vector3.up * 0.12f, 0.78f);
+            Vector3 focus = twoShot ? eyes : Vector3.Lerp(eyes, speaker.actor.head.position + Vector3.up * 0.12f, 0.78f);
             Vector3 cameraPoint = twoShot ? wide : focus + new Vector3(girl ? 0.60f : -0.60f, 0.03f, -1.65f);
             cine.transform.SetPositionAndRotation(cameraPoint, Quaternion.LookRotation(focus - cameraPoint));
             dof.focusDistance.value = Vector3.Distance(focus, cameraPoint);
-            for (float t = 0f; t < duration && !skipping; t += Time.unscaledDeltaTime)
+            // A short beat after each line so the reply doesn't tread on it.
+            float hold = duration + 0.35f;
+            for (float t = 0f; t < hold && !skipping; t += Time.unscaledDeltaTime)
             {
                 UpdateSkip();
-                float opening = 0f;
+                float dt = Time.unscaledDeltaTime;
+                float loud = 0f;
                 if (voice.isPlaying)
                 {
                     voice.GetOutputData(samples, 0);
                     float sum = 0f;
                     foreach (float sample in samples) sum += sample * sample;
-                    opening = Mathf.Clamp01(7f * Mathf.Sqrt(sum / samples.Length));
+                    loud = Mathf.Clamp01(7f * Mathf.Sqrt(sum / samples.Length));
                 }
-                mouth.localScale = new Vector3(0.064f - opening * 0.013f, 0.01f + opening * 0.043f, 0.017f);
-                float beat = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / duration));
-                speaker.armR.localRotation = Quaternion.Euler(-(girl ? 18f : 9f) * beat, 0f, 4f * beat);
-                float glance = girl ? -1f : 1f;
-                speaker.head.localRotation = Quaternion.Euler((girl ? -4f : 4f) + 2f * beat, glance * (20f + 9f * beat), -2f * beat);
-                listener.head.localRotation = Quaternion.Euler((girl ? 4f : -4f) + 3f * Mathf.Sin(2f * Mathf.PI * t / duration) * beat, -glance * 29f, 0f);
+                level = Mathf.Lerp(level, loud, 1f - Mathf.Exp(-3f * dt)); // phrase energy, for the hands
+                float u = Mathf.Clamp01(t / duration);
+                float arc = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.15f, u)) * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.85f, 1f, u)));
+
+                speaker.talk = loud;
+                speaker.gesture = arc * Mathf.Lerp(girl ? 0.55f : 0.35f, 1f, level);
+                Vector3 toOther = girl ? herToHim : himToHer;
+                // The speaker looks at the other person, with a brief glance away mid-sentence as people do.
+                float aside = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(0.35f, 0.6f, u)) * (twoShot ? 0f : 1f);
+                speaker.headEuler = toOther + new Vector3(-2f * aside, -Mathf.Sign(toOther.y) * 14f * aside, (girl ? 2f : -2f) * arc);
+                speaker.headWorld = null;
+
+                listener.talk = 0f;
+                listener.gesture = 0f;
+                Vector3 back = girl ? himToHer : herToHim;
+                // The listener nods once at the end of a phrase and tilts their head while listening.
+                float nod = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(0.72f, 0.92f, u));
+                listener.headEuler = back + new Vector3(4f * nod, 0f, (girl ? -3f : 3f) * arc);
+                listener.headWorld = null;
+
+                her.Tick(dt);
+                him.Tick(dt);
                 yield return null;
             }
-            mouth.localScale = new Vector3(0.064f, 0.01f, 0.017f);
-            speaker.armR.localRotation = Quaternion.identity;
         }
         voice.Stop();
-        Quaternion listeningPose = daughter.head.localRotation;
+        her.talk = him.talk = her.gesture = him.gesture = 0f;
+        Vector3 listening = her.headEuler;
         // Let her take in the last line before the valley prologue begins.
         for (float t = 0f; t < 1.1f && !skipping; t += Time.unscaledDeltaTime)
         {
             UpdateSkip();
             float nod = Mathf.Sin(Mathf.PI * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.95f, t)));
-            daughter.head.localRotation = listeningPose * Quaternion.Euler(5f * nod, 0f, 0f);
+            her.headEuler = listening + new Vector3(6f * nod, 0f, 0f);
+            her.Tick(Time.unscaledDeltaTime);
+            him.Tick(Time.unscaledDeltaTime);
             prologueText.alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.7f, t));
             yield return null;
         }
@@ -472,8 +602,10 @@ public class IntroCutscene : MonoBehaviour
         foreach (Material mat in materials) Destroy(mat);
     }
 
-    IEnumerator OpeningThrow(Transform stage, Villager father, Villager daughter, Material stone, Vector3 eyes)
+    IEnumerator OpeningThrow(Transform stage, Performer him, Performer her, Material stone, Vector3 eyes)
     {
+        Villager father = him.actor, daughter = her.actor;
+        him.posed = true;
         Quaternion rest = father.transform.rotation;
         Vector3 direction = new Vector3(1f, 0f, 0.35f).normalized;
         Quaternion aim = Quaternion.LookRotation(direction);
@@ -489,7 +621,17 @@ public class IntroCutscene : MonoBehaviour
         cine.transform.position = frame + new Vector3(0.2f, 0.7f, -5.2f);
         cine.transform.LookAt(frame);
         dof.focusDistance.value = Vector3.Distance(frame, cine.transform.position);
-        yield return FadeTo(0f, 0.55f);
+        // She watches his hand as he winds up; he looks out to where the stone will go.
+        him.headEuler = new Vector3(6f, 0f, 0f);
+        her.headEuler = new Vector3(4f, -30f, 0f);
+        Coroutine fadeIn = StartCoroutine(FadeTo(0f, 0.55f));
+        for (float t = 0f; t < 0.55f; t += Time.unscaledDeltaTime)
+        {
+            her.Tick(Time.unscaledDeltaTime);
+            him.Tick(Time.unscaledDeltaTime);
+            yield return null;
+        }
+        yield return fadeIn;
 
         Quaternion cock = Quaternion.Euler(68f, -18f, 58f);
         Quaternion reach = Quaternion.Euler(-105f, -5f, 14f);
@@ -498,8 +640,14 @@ public class IntroCutscene : MonoBehaviour
             UpdateSkip();
             float wind = Mathf.SmoothStep(0f, 1f, t / 0.66f);
             float drive = Mathf.Clamp01((t - 0.66f) / 0.24f);
-            father.armR.localRotation = Quaternion.Slerp(Quaternion.Slerp(Quaternion.identity, cock, wind), reach, drive * drive);
-            father.body.localRotation = Quaternion.Euler(0f, Mathf.Lerp(-22f * wind, 18f, drive), 0f);
+            float snap = drive * drive * (3f - 2f * drive);
+            father.armR.localRotation = Quaternion.Slerp(Quaternion.Slerp(Quaternion.identity, cock, wind), reach, snap);
+            // Hips lead the arm: the body coils back, then uncoils and leans into the throw.
+            father.body.localRotation = Quaternion.Euler(6f * snap, Mathf.Lerp(-22f * wind, 18f, snap), -4f * wind * (1f - snap));
+            him.headEuler = new Vector3(6f - 4f * snap, 10f * wind * (1f - snap), 0f);
+            her.headWorld = Quaternion.LookRotation(father.armR.position + Vector3.down * 0.5f - daughter.head.position);
+            her.Tick(Time.unscaledDeltaTime);
+            him.Tick(Time.unscaledDeltaTime);
             yield return null;
         }
         father.armR.localRotation = reach;
@@ -516,13 +664,20 @@ public class IntroCutscene : MonoBehaviour
             father.armR.localRotation = Quaternion.Slerp(reach, Quaternion.identity, settle);
             father.body.localRotation = Quaternion.Euler(0f, 18f * (1f - settle), 0f);
             father.transform.rotation = Quaternion.Slerp(aim, rest, Mathf.SmoothStep(0f, 1f, (t - 0.55f) / 0.75f));
-            Vector3 sight = pebble.transform.position - daughter.head.position;
-            daughter.head.rotation = Quaternion.RotateTowards(daughter.head.rotation, Quaternion.LookRotation(sight), 140f * Time.unscaledDeltaTime);
+            // Both follow the stone; their eyes lag behind it a little, like real eyes do.
+            her.headWorld = Quaternion.LookRotation(pebble.transform.position - daughter.head.position);
+            him.headWorld = t < 0.9f ? Quaternion.LookRotation(pebble.transform.position - father.head.position) : (Quaternion?)null;
+            him.headEuler = new Vector3(5f, 0f, 0f);
+            her.Tick(Time.unscaledDeltaTime);
+            him.Tick(Time.unscaledDeltaTime);
             yield return null;
         }
         father.transform.rotation = rest;
-        father.body.localRotation = father.armR.localRotation = daughter.head.localRotation = Quaternion.identity;
+        father.body.localRotation = father.armR.localRotation = Quaternion.identity;
         pebble.transform.position = land;
+        // Hand both back to the conversation; their heads blend over instead of snapping.
+        him.posed = false;
+        her.headWorld = him.headWorld = null;
     }
 
     IEnumerator Prologue(string line, float seconds, string speaker = null)

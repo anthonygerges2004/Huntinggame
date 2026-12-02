@@ -1,7 +1,9 @@
 using UnityEngine;
 
+/// <summary>Ground height and slope on the terrain, with helpers to place objects on the ground.</summary>
 public static class WorldGround
 {
+    /// <summary>The terrain tile at the world origin.</summary>
     public static Terrain Terrain
     {
         get
@@ -10,6 +12,7 @@ public static class WorldGround
         }
     }
 
+    /// <summary>The terrain tile under a world position.</summary>
     public static Terrain TerrainAt(Vector3 worldPosition)
     {
         Terrain[] terrains = UnityEngine.Terrain.activeTerrains;
@@ -56,6 +59,7 @@ public static class WorldGround
         return containing != null ? containing : nearest;
     }
 
+    /// <summary>The ground point under a position, or the position itself if there is no terrain.</summary>
     public static Vector3 Snap(Vector3 worldPosition)
     {
         if (TryGetGround(worldPosition, out Vector3 point, out _))
@@ -63,6 +67,9 @@ public static class WorldGround
         return worldPosition;
     }
 
+    /// <summary>
+    /// Point on whatever is below (terrain, rock, floor), raised by a small lift, for placing objects.
+    /// </summary>
     public static Vector3 Sit(Vector3 worldPosition, float lift = 0.03f)
     {
         Vector3 start = worldPosition + Vector3.up * 6f;
@@ -75,6 +82,9 @@ public static class WorldGround
         return worldPosition;
     }
 
+    /// <summary>
+    /// Terrain height and surface normal under a position. Returns false if there is no terrain there.
+    /// </summary>
     public static bool TryGetGround(Vector3 worldPosition, out Vector3 point, out Vector3 normal)
     {
         point = worldPosition;
@@ -99,6 +109,9 @@ public static class WorldGround
         return true;
     }
 
+    /// <summary>
+    /// True for open, gently sloped low ground that is not under water: good for grass and grazing.
+    /// </summary>
     public static bool IsMeadow(Vector3 worldPosition)
     {
         Terrain terrain = TerrainAt(worldPosition);
@@ -123,6 +136,7 @@ public static class WorldGround
         return !InsideWater(worldPosition);
     }
 
+    /// <summary>True if the position is in or at the edge of a lake or river.</summary>
     public static bool InsideWater(Vector3 worldPosition)
     {
         return WaterBodies.InsideWater(worldPosition);

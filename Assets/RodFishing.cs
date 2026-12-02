@@ -10,6 +10,11 @@ using UnityEngine.InputSystem;
 /// Right-click reels in.
 /// </summary>
 [DefaultExecutionOrder(2100)] // Place the grip and line after the visible humanoid and camera settle.
+/// <summary>
+/// Fishing with a rod: casting at open water, the float drifting, fish nibbling and biting, striking,
+/// fighting the fish with line tension, and landing it. Also animates the rod in both views and exposes the
+/// pose values that drive the angler's body.
+/// </summary>
 public class RodFishing : MonoBehaviour
 {
     enum State { Idle, Windup, Casting, Waiting, Nibble, Bite, Fight }
@@ -18,6 +23,7 @@ public class RodFishing : MonoBehaviour
     {
         public string name;
         public float minKg, maxKg, fight;
+        /// <summary>A kind of fish: name, weight range in kg, and how hard it fights.</summary>
         public Species(string n, float a, float b, float f) { name = n; minKg = a; maxKg = b; fight = f; }
     }
 
@@ -39,8 +45,40 @@ public class RodFishing : MonoBehaviour
     const float MaxCast = 24f;
     const float MinCast = 3.5f;
     const float SpoolLength = 32f;
-    const float WindupTime = 0.26f;
+    // Overhead cast: lift the rod back over the shoulder, let the line load for a beat,
+    // then drive forward; the line is released as the rod passes about 45 degrees.
+    const float BackCastTime = 0.42f;
+    const float LoadPause = 0.1f;
+    const float ForwardCastTime = 0.2f;
+    const float WindupTime = BackCastTime + LoadPause + ForwardCastTime;
+    const float FollowThrough = 0.3f;
+    const float SettleTime = 0.8f;
+    const float StrikeRise = 0.12f;
+    const float StrikeHold = 0.35f;
+
+    /// <summary>Extra tip-up angle of the rod above its carry angle, in degrees.</summary>
     public static float RodLift { get; private set; }
+    /// <summary>Turn of the rod toward the float, in degrees from the hunter's facing.</summary>
+    public static float RodYaw { get; private set; }
+    /// <summary>Body pose weights (0–1) for the back cast, forward cast and follow-through.</summary>
+    public static float CastBack { get; private set; }
+    /// <summary>Weight of the forward-stroke pose, 0–1.</summary>
+    public static float CastDrive { get; private set; }
+    /// <summary>Weight of the follow-through pose, 0–1.</summary>
+    public static float CastFollow { get; private set; }
+    /// <summary>0–1 weight of the fish-fighting stance, line tension, and the strike.</summary>
+    public static float FightPose { get; private set; }
+    /// <summary>Line tension during the fight, 0–1. The line snaps at 1.</summary>
+    public static float Tension01 { get; private set; }
+    /// <summary>Weight of the strike (setting the hook), 0–1.</summary>
+    public static float StrikeKick { get; private set; }
+    /// <summary>True while the player is reeling in during a fight.</summary>
+    public static bool Reeling { get; private set; }
+    /// <summary>True while a line is out (from the cast until it is reeled in).</summary>
+    public static bool LineOut { get; private set; }
+
+    float castClock = -1f;
+    float strikeClock = -1f;
 
     State state;
     float timer;
@@ -289,18 +327,47 @@ public class RodFishing : MonoBehaviour
         float stride = animation != null ? animation.StridePhase : 0f;
         float sway = Mathf.Sin(stride) * gait;
         float step = Mathf.Cos(2f * stride) * gait;
-        float targetLift = state == State.Fight ? 8f + 18f * tension : 0f;
-        if (state == State.Windup)
-            targetLift = 48f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(1f - timer / WindupTime));
-        RodLift = Mathf.Lerp(RodLift, targetLift, 1f - Mathf.Exp(-22f * Time.deltaTime));
+        float dt = Time.deltaTime;
+        UpdateCastPose(dt, out float castLift);
+
+        // Hold angle: low while walking with the rod, about 35° up once a line is out.
+        float targetLift = LineOut ? 11f + 1f * Mathf.Sin(Time.time * 1.3f) : 0f;
+        // A nibble twitches the tip; a bite tugs it down.
+        if (state == State.Nibble) targetLift += 1.5f * Mathf.Sin(Time.time * 18f);
+        if (state == State.Bite) targetLift -= 4f + 2f * Mathf.Sin(Time.time * 30f);
+        // Playing a fish: pump the rod up to gain line, lower it while reeling in.
+        Reeling = state == State.Fight && Mouse.current != null && Mouse.current.leftButton.isPressed;
+        float fightLift = Reeling ? 26f + 8f * tension : 42f + 18f * tension;
+        FightPose = Mathf.MoveTowards(FightPose, state == State.Fight ? 1f : 0f, dt * 3f);
+        Tension01 = state == State.Fight ? tension : Mathf.MoveTowards(Tension01, 0f, dt * 2f);
+        targetLift = Mathf.Lerp(targetLift, fightLift, FightPose);
+        if (castClock >= 0f) targetLift = castLift;
+        targetLift += 35f * StrikeKick;
+        // The cast is a fast, deliberate stroke: follow it tightly; everything else eases.
+        float follow = castClock >= 0f || StrikeKick > 0f ? 40f : 9f;
+        RodLift = Mathf.Lerp(RodLift, targetLift, 1f - Mathf.Exp(-follow * dt));
+
+        // Point the rod at the float (or at the cast target during the cast).
+        float yaw = 0f;
+        Transform body = PlayerView.Body();
+        if (state != State.Idle && body != null)
+        {
+            Vector3 toFloat = Vector3.ProjectOnPlane(castTo - body.position, Vector3.up);
+            if (toFloat.sqrMagnitude > 0.25f)
+                yaw = Mathf.Clamp(Vector3.SignedAngle(Vector3.ProjectOnPlane(body.forward, Vector3.up), toFloat, Vector3.up), -35f, 35f);
+        }
+        RodYaw = Mathf.Lerp(RodYaw, yaw, 1f - Mathf.Exp(-6f * dt));
+
         if (rodView != null)
         {
-            rodView.transform.localPosition = new Vector3(0.24f + 0.012f * sway, -0.32f + 0.009f * step, 0.45f);
-            rodView.transform.localRotation = Quaternion.Euler(-22f - RodLift + step, -8f + sway, -sway);
+            // In first person keep the back cast in view instead of swinging the rod behind the camera.
+            float viewLift = Mathf.Min(RodLift, 70f);
+            rodView.transform.localPosition = new Vector3(0.24f + 0.012f * sway, -0.32f + 0.009f * step + 0.0015f * viewLift, 0.45f);
+            rodView.transform.localRotation = Quaternion.Euler(-22f - viewLift + step, -8f + sway + RodYaw * 0.5f, -sway);
         }
-        if (rodHand != null && rodHand.activeSelf)
+        if (rodHand != null && rodHand.activeSelf && body != null)
         {
-            Quaternion carry = PlayerView.Body().rotation * Quaternion.Euler(-24f - RodLift + step, 8f + sway, 0f);
+            Quaternion carry = body.rotation * Quaternion.Euler(-24f - RodLift + step, 8f + sway + RodYaw, 0f);
             PlaceGrip(rodHand.transform, carry, hand, index, middle, little);
         }
         bool firstPerson = PlayerView.IsFirstPerson();
@@ -309,10 +376,13 @@ public class RodFishing : MonoBehaviour
         {
             Transform section = tip.parent;
             Vector3 pull = section.parent.InverseTransformDirection(castTo - section.position);
+            // Fight: the tip bows toward the fish. Cast: the tip lags behind the forward stroke
+            // (the rod loads), then springs past straight after the line is released.
             Quaternion flex = state == State.Fight && pull.sqrMagnitude > 0.001f
                 ? Quaternion.RotateTowards(Quaternion.identity, Quaternion.FromToRotation(Vector3.forward, pull), 24f * tension)
-                : Quaternion.identity;
-            section.localRotation = Quaternion.Slerp(section.localRotation, flex, 1f - Mathf.Exp(-14f * Time.deltaTime));
+                : Quaternion.Euler(-14f * CastDrive + 24f * CastFollow * (1f - CastFollow), 0f, 0f);
+            float bendRate = castClock >= 0f ? 30f : 14f;
+            section.localRotation = Quaternion.Slerp(section.localRotation, flex, 1f - Mathf.Exp(-bendRate * Time.deltaTime));
         }
         Transform crank = firstPerson ? crankView : crankHand;
         if (crank != null)
@@ -329,6 +399,77 @@ public class RodFishing : MonoBehaviour
         }
     }
 
+    static float Ease(float t) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t));
+
+    /// <summary>
+    /// Runs the cast timeline: back cast (rod from carry to ~15° past vertical), a short pause
+    /// while the line loads, an accelerating forward stroke to ~45° where the line is released,
+    /// a follow-through to just below level, then a settle to the 35° fishing angle.
+    /// Also runs the strike, a quick upward sweep when you set the hook.
+    /// </summary>
+    void UpdateCastPose(float dt, out float lift)
+    {
+        lift = 0f;
+        float back = 0f, drive = 0f, follow = 0f;
+        if (castClock >= 0f)
+        {
+            castClock += dt;
+            float c = castClock;
+            float driveStart = BackCastTime + LoadPause;
+            if (c < BackCastTime)
+            {
+                back = Ease(c / BackCastTime);
+                lift = 81f * back;
+            }
+            else if (c < driveStart)
+            {
+                back = 1f;
+                lift = 81f + 3f * (c - BackCastTime) / LoadPause; // the line drags the tip back
+            }
+            else if (c < WindupTime)
+            {
+                // The stroke accelerates; the rod is fastest as the line leaves.
+                float d = Mathf.Pow(Mathf.Clamp01((c - driveStart) / ForwardCastTime), 1.7f);
+                back = 1f - d;
+                drive = d;
+                lift = Mathf.Lerp(84f, 21f, d);
+            }
+            else if (c < WindupTime + FollowThrough)
+            {
+                float f = Ease((c - WindupTime) / FollowThrough);
+                drive = 1f - f;
+                follow = f;
+                lift = Mathf.Lerp(21f, -14f, f);
+            }
+            else if (c < WindupTime + FollowThrough + SettleTime)
+            {
+                float s = Ease((c - WindupTime - FollowThrough) / SettleTime);
+                follow = 1f - s;
+                lift = Mathf.Lerp(-14f, 11f, s);
+            }
+            else
+            {
+                castClock = -1f;
+            }
+        }
+        CastBack = back;
+        CastDrive = drive;
+        CastFollow = follow;
+
+        float kick = 0f;
+        if (strikeClock >= 0f)
+        {
+            strikeClock += dt;
+            kick = strikeClock < StrikeRise
+                ? Ease(strikeClock / StrikeRise)
+                : 1f - Ease((strikeClock - StrikeRise) / StrikeHold);
+            if (strikeClock >= StrikeRise + StrikeHold)
+                strikeClock = -1f;
+        }
+        StrikeKick = kick;
+    }
+
+    /// <summary>Puts the rod in the hand's palm, pointing along the given carry rotation.</summary>
     public static void PlaceGrip(Transform rod, Quaternion carry, Transform hand, Transform index,
         Transform middle, Transform little)
     {
@@ -362,11 +503,17 @@ public class RodFishing : MonoBehaviour
         }
         castTo = hit;
         timer = WindupTime;
+        castClock = 0f;
+        LineOut = true;
         state = State.Windup;
     }
 
     static Vector3 LineAnchor() => PlayerView.Position() + Vector3.up * 1.2f;
 
+    /// <summary>
+    /// Finds where a cast aimed along the crosshair would land on open water. Fails if the spot is too
+    /// near, too far, too shallow or blocked.
+    /// </summary>
     public static bool TryCastTarget(Ray sight, Vector3 anchor, out Vector3 hit)
     {
         hit = default;
@@ -489,6 +636,7 @@ public class RodFishing : MonoBehaviour
         surge = 0f;
         nextSurge = Time.time + Random.Range(0.6f, 1.6f);
         timer = 0f;
+        strikeClock = 0f;
         state = State.Fight;
         Notice("Fish on! Hold the mouse to reel. Ease off when the line goes red.");
     }
@@ -569,8 +717,13 @@ public class RodFishing : MonoBehaviour
         if (interestedFish != null) interestedFish.Release();
         interestedFish = null;
         lake = null;
-        RodLift = 0f;
+        // The rod eases back down to the carry angle instead of jumping.
         tension = 0f;
+        castClock = -1f;
+        strikeClock = -1f;
+        LineOut = false;
+        Reeling = false;
+        CastBack = CastDrive = CastFollow = StrikeKick = 0f;
         if (bobber != null) bobber.SetActive(false);
         if (line != null) line.enabled = false;
         if (message != null) Notice(message);

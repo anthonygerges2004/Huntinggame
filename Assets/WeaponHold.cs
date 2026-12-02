@@ -1,18 +1,32 @@
 using UnityEngine;
 
+/// <summary>
+/// Finds the arm bones and attaches held weapons to the right hand or shoulder, and solves the arms onto a
+/// two-handed grip.
+/// </summary>
 [DefaultExecutionOrder(120)]
 public class WeaponHold : MonoBehaviour
 {
+    /// <summary>The player's weapon holder.</summary>
     public static WeaponHold Instance { get; private set; }
 
+    /// <summary>Empty child of the right hand that held items are parented to.</summary>
     public Transform RightSlot { get; private set; }
+    /// <summary>Right hand bone.</summary>
     public Transform RightHand { get; private set; }
+    /// <summary>Left hand bone.</summary>
     public Transform LeftHand { get; private set; }
+    /// <summary>Right upper arm bone.</summary>
     public Transform RightArm { get; private set; }
+    /// <summary>Left upper arm bone.</summary>
     public Transform LeftArm { get; private set; }
+    /// <summary>Right forearm bone.</summary>
     public Transform RightForeArm { get; private set; }
+    /// <summary>Left forearm bone.</summary>
     public Transform LeftForeArm { get; private set; }
+    /// <summary>Right shoulder bone.</summary>
     public Transform RightShoulder { get; private set; }
+    /// <summary>Left shoulder bone.</summary>
     public Transform LeftShoulder { get; private set; }
 
     Quaternion rightArmBind;
@@ -35,6 +49,9 @@ public class WeaponHold : MonoBehaviour
             Instance = null;
     }
 
+    /// <summary>
+    /// Finds the arm and hand bones by their Mixamo or plain names. Returns true when the hands were found.
+    /// </summary>
     public bool BindBones()
     {
         if (RightHand == null)
@@ -68,6 +85,7 @@ public class WeaponHold : MonoBehaviour
         return RightShoulder != null && RightHand != null;
     }
 
+    /// <summary>Bends both arms (two-bone IK) so the hands reach the gun's grip and fore-end.</summary>
     public void HandsOnWeapon(Vector3 rightGrip, Vector3 leftGrip, Vector3 barrel)
     {
         if (!bindsReady)
@@ -105,12 +123,14 @@ public class WeaponHold : MonoBehaviour
         bone.localRotation = Quaternion.Inverse(bone.parent.rotation) * hungWorld;
     }
 
+    /// <summary>The right shoulder bone, or the player if it can't be found.</summary>
     public Transform ShoulderAnchor()
     {
         BindBones();
         return RightShoulder != null ? RightShoulder : transform;
     }
 
+    /// <summary>Parents a weapon to the right shoulder at a given world size.</summary>
     public void AttachToShoulder(Transform weapon, float worldScale)
     {
         if (weapon == null)
@@ -121,6 +141,9 @@ public class WeaponHold : MonoBehaviour
         SetWorldScale(weapon, worldScale);
     }
 
+    /// <summary>
+    /// Creates the right-hand slot if needed. Returns false if there is no right hand bone.
+    /// </summary>
     public bool EnsureSlot()
     {
         BindBones();
@@ -144,6 +167,9 @@ public class WeaponHold : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Parents a weapon to the right-hand slot with a local position, rotation and world size.
+    /// </summary>
     public void Attach(Transform weapon, Vector3 localPos, Quaternion localRot, float worldScale)
     {
         if (weapon == null || !EnsureSlot())
@@ -194,6 +220,9 @@ public class WeaponHold : MonoBehaviour
         bone.localRotation = Quaternion.Inverse(bone.parent.rotation) * (hang * bindWorld);
     }
 
+    /// <summary>
+    /// Scales an object so its world scale equals the given size, whatever its parents' scale.
+    /// </summary>
     public static void SetWorldScale(Transform target, float worldSize)
     {
         if (target == null)

@@ -1,5 +1,11 @@
 using UnityEngine;
 
+/// <summary>
+/// Procedural body animation for the hunter's skeleton: walking and running strides, crouching, jumping,
+/// riding and mounting, swimming (breaststroke and treading water), and action poses for chopping,
+/// throwing, lighting fires, carrying and holding the shotgun, axe or fishing rod. Runs after other scripts
+/// each frame and writes bone rotations directly.
+/// </summary>
 [DefaultExecutionOrder(100)]
 public class PlayerBodyAnimation : MonoBehaviour
 {
@@ -8,7 +14,9 @@ public class PlayerBodyAnimation : MonoBehaviour
     public const float ThrowSnap = 0.16f;
     public const float ThrowRecover = 0.32f;
     public const float ThrowRelease = ThrowCock + ThrowHold + ThrowSnap * 0.8f;
+    /// <summary>Seconds into the current axe throw, or -1 when not throwing.</summary>
     public static float ThrowTime => Instance != null ? Instance.throwTime : -1f;
+    /// <summary>True while the fire-lighting animation is playing.</summary>
     public static bool IsLightingFire => Instance != null && Instance.lightTime >= 0f;
     public const float ChopWindup = 0.42f;
     public const float ChopStrike = 0.17f;
@@ -16,7 +24,11 @@ public class PlayerBodyAnimation : MonoBehaviour
     public const float ChopPull = 0.22f;
     public const float ChopRecover = 0.34f;
 
+    /// <summary>The active player's body animator, or null before the player exists.</summary>
     public static PlayerBodyAnimation Instance { get; private set; }
+    /// <summary>
+    /// Current chop weights (x = lift, y = drive, z = release), or zero when not chopping.
+    /// </summary>
     public static Vector3 CurrentChopPose => Instance != null && Instance.chopTime >= 0f ? Instance.chopPose : Vector3.zero;
 
     CharacterController controller;
@@ -25,7 +37,12 @@ public class PlayerBodyAnimation : MonoBehaviour
     float crouchBlend;
     float cycle;
     float speedBlend;
+    /// <summary>
+    /// How much the legs are walking or running on the ground (0 standing, 1 walking, 2 running); zero
+    /// while riding or airborne. Used to sway held items in step.
+    /// </summary>
     public float GroundGait => RideableHorse.IsRiding ? 0f : speedBlend * (1f - airBlend);
+    /// <summary>Current stride angle in radians, so held items can bob in time with the steps.</summary>
     public float StridePhase => cycle;
     float airBlend;
     float fatiguePoseWeight;
@@ -35,6 +52,18 @@ public class PlayerBodyAnimation : MonoBehaviour
     float pickupBlend;
     float carryBlend;
     float lightTime = -1f;
+
+    // Swimming: breaststroke while moving, treading water while still.
+    float swimBlend;        // 0 on land, 1 in deep water
+    float swimMove;         // 0 treading, 1 full stroke
+    float swimRise;         // -1 diving, 1 surfacing
+    float strokePhase;      // 0..1 through one breaststroke
+    float treadAngle;       // radians, sculling and leg circles
+    float swimBodyPitch;    // forward tilt of the whole body from the hips
+    Vector3 swimArmR, swimForeR, swimArmL, swimForeL, swimPalmR, swimPalmL;
+    Vector3[] swimFingerEuler;
+    Vector3 swimChestUp = Vector3.up, swimChestRight = Vector3.right;
+    float rodArmYaw;
 
     Transform hips;
     Transform spine;
@@ -108,6 +137,9 @@ public class PlayerBodyAnimation : MonoBehaviour
         ready = true;
     }
 
+    /// <summary>
+    /// Drives the axe-throw pose. Pass seconds since the throw began, or a negative value to end it.
+    /// </summary>
     public static void SetThrowTime(float elapsed)
     {
         if (Instance == null)
@@ -116,6 +148,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         if (elapsed >= 0f) Instance.chopTime = -1f;
     }
 
+    /// <summary>Starts the axe chop pose; the chop weights then come from <c>SetChopPose</c>.</summary>
     public static void PlayChop()
     {
         if (Instance == null)
@@ -125,6 +158,10 @@ public class PlayerBodyAnimation : MonoBehaviour
         Instance.throwTime = -1f;
     }
 
+    /// <summary>
+    /// Sets the chop weights each frame: x = lift (wind-up), y = drive (strike), z = release (pull out and
+    /// recover), each 0–1.
+    /// </summary>
     public static void SetChopPose(Vector3 pose)
     {
         if (Instance == null) return;
@@ -132,6 +169,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         Instance.chopPose = new Vector3(Mathf.Clamp01(pose.x), Mathf.Clamp01(pose.y), Mathf.Clamp01(pose.z));
     }
 
+    /// <summary>Ends the chop pose and returns the arms to their carry pose.</summary>
     public static void EndChop()
     {
         if (Instance == null) return;
@@ -139,6 +177,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         Instance.chopPose = Vector3.zero;
     }
 
+    /// <summary>Starts the kneel-and-strike animation for lighting a campfire.</summary>
     public static void PlayLightFire()
     {
         if (Instance == null)
@@ -148,6 +187,10 @@ public class PlayerBodyAnimation : MonoBehaviour
         Instance.throwTime = -1f;
     }
 
+    /// <summary>
+    /// Moves the right hand toward a point while building a campfire and returns where the hand actually
+    /// reached.
+    /// </summary>
     public Vector3 PlaceCampfireHand(Vector3 target, float weight)
     {
         if (rightHand == null) return target;
@@ -155,11 +198,13 @@ public class PlayerBodyAnimation : MonoBehaviour
         return rightHand.position;
     }
 
+    /// <summary>Stops the fire-lighting animation early.</summary>
     public static void EndLightFire()
     {
         if (Instance != null) Instance.lightTime = -1f;
     }
 
+    /// <summary>True while an action (chop, throw or lighting a fire) owns the arms.</summary>
     public static bool IsActing()
     {
         return Instance != null && (Instance.chopTime >= 0f || Instance.throwTime >= 0f || Instance.lightTime >= 0f);
@@ -205,6 +250,23 @@ public class PlayerBodyAnimation : MonoBehaviour
             localVelocity = Vector3.forward * planar;
             grounded = true;
         }
+        bool swimming = PlayerMove.Swimming && !riding;
+        swimBlend = Mathf.MoveTowards(swimBlend, swimming ? 1f : 0f, dt * 2.5f);
+        if (swimming)
+        {
+            float climb = controller != null && controller.enabled ? controller.velocity.y : 0f;
+            swimMove = Mathf.Lerp(swimMove, Mathf.Clamp01((planar - 0.15f) / 2.2f), 1f - Mathf.Exp(-3f * dt));
+            swimRise = Mathf.Lerp(swimRise, Mathf.Clamp(climb / 1.6f, -1f, 1f), 1f - Mathf.Exp(-4f * dt));
+            // No walking stride and no jump tuck in the water.
+            planar = 0f;
+            localVelocity = Vector3.zero;
+            grounded = true;
+        }
+        else
+        {
+            swimMove = Mathf.MoveTowards(swimMove, 0f, dt * 2f);
+            swimRise = 0f;
+        }
         if (planar > 0.12f)
             moveDirection = Vector3.Lerp(moveDirection, localVelocity / planar, 1f - Mathf.Exp(-12f * dt));
 
@@ -241,7 +303,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         }
 
         var survival = HuntingGame.Survival.SurvivalStats.Current;
-        float poseTarget = grounded && !riding && !IsActing() ? 1f : 0f;
+        float poseTarget = grounded && !PlayerMove.IsMoving && !riding && !IsActing() ? 1f : 0f;
         fatiguePoseWeight = Mathf.MoveTowards(fatiguePoseWeight, poseTarget, dt * 6f);
         float fatiguePose = survival != null ? survival.Fatigue01 * fatiguePoseWeight : 0f;
         float shiverPose = survival != null ? survival.Shiver01 * fatiguePoseWeight : 0f;
@@ -364,14 +426,66 @@ public class PlayerBodyAnimation : MonoBehaviour
             spinePitch = Mathf.Lerp(spinePitch, -8f, airBlend);
         }
 
+        swimBodyPitch = 0f;
+        if (swimBlend > 0.001f)
+        {
+            SwimPose(dt, out float sLThigh, out float sRThigh, out float sLRoll, out float sRRoll,
+                out float sLKnee, out float sRKnee, out float sSpine, out float sBob, out swimBodyPitch);
+            float w = swimBlend;
+            leftThigh = Mathf.Lerp(leftThigh, sLThigh, w);
+            rightThigh = Mathf.Lerp(rightThigh, sRThigh, w);
+            leftThighRoll = Mathf.Lerp(leftThighRoll, sLRoll, w);
+            rightThighRoll = Mathf.Lerp(rightThighRoll, sRRoll, w);
+            leftKnee = Mathf.Lerp(leftKnee, sLKnee, w);
+            rightKnee = Mathf.Lerp(rightKnee, sRKnee, w);
+            spinePitch = Mathf.Lerp(spinePitch, sSpine, w);
+            spineTwist *= 1f - w;
+            hipYaw *= 1f - w;
+            hipRoll *= 1f - w;
+            hipBob = Mathf.Lerp(hipBob, sBob, w);
+            idleW *= 1f - w;
+        }
+
         bool holdingShotgun = !riding && PlayerShotgun.IsEquipped;
         bool holdingAxe = !riding && AxeSwing.HasAxe && !holdingShotgun && Inventory.AxeInHand;
         bool holdingRod = !riding && Inventory.RodInHand;
+        rodArmYaw = 0f;
         if (holdingRod)
         {
-            hangR = -65f;
-            rightArmPitch = -12f - r * (3f * walkW + 5f * runW);
-            rightElbow = 70f + RodFishing.RodLift * 0.45f;
+            // Rest: rod hand at the belt in front, elbow bent. Once a line is out the hand
+            // comes up a little so the rod tip stands at about 35 degrees.
+            float back = RodFishing.CastBack, drive = RodFishing.CastDrive, follow = RodFishing.CastFollow;
+            float fight = RodFishing.FightPose, kick = RodFishing.StrikeKick, strain = RodFishing.Tension01;
+            float restPitch = RodFishing.LineOut ? -30f : -12f - r * (3f * walkW + 5f * runW);
+            float restElbow = RodFishing.LineOut ? 80f : 70f;
+            hangR = -64f + 24f * back + 16f * drive + 8f * follow;
+            // Back cast: upper arm raised forward, forearm upright, hand beside the ear.
+            // Forward cast: the arm drives out and extends. Follow-through: it lowers toward the float.
+            rightArmPitch = restPitch + back * (-118f - restPitch) + drive * (-96f - restPitch) + follow * (-50f - restPitch);
+            rightElbow = restElbow + back * (60f - restElbow) + drive * (14f - restElbow) + follow * (24f - restElbow);
+            // Playing a fish: the rod is pumped high to gain line, then lowered while reeling in.
+            float fightPitch = RodFishing.Reeling ? -50f - 10f * strain : -74f - 22f * strain;
+            rightArmPitch = Mathf.Lerp(rightArmPitch, fightPitch, fight);
+            rightElbow = Mathf.Lerp(rightElbow, 86f, fight);
+            // The strike: a short, sharp upward sweep of the forearm.
+            rightArmPitch -= 30f * kick;
+            rightElbow += 18f * kick;
+            rodArmYaw = RodFishing.RodYaw * 0.6f;
+
+            // The body powers the cast: coil back with the shoulders, then rotate and lean into it.
+            spineTwist += 13f * back - 9f * drive - 4f * follow;
+            hipYaw += 5f * back - 4f * drive;
+            spinePitch += -6f * back + 9f * drive + 5f * follow;
+            // Weight rocks onto the back foot, then the front foot.
+            leftThigh += 6f * drive - 4f * back;
+            rightThigh += 5f * back - 4f * drive;
+            // Leaning back against the fish, more as the line tightens.
+            spinePitch -= (5f + 11f * strain) * fight + 6f * kick;
+            // The free hand balances the cast.
+            float balance = Mathf.Max(back, drive) * 0.8f;
+            leftArmPitch = Mathf.Lerp(leftArmPitch, -30f, balance);
+            leftElbow = Mathf.Lerp(leftElbow, 42f, balance);
+            hangL = Mathf.Lerp(hangL, 60f, balance);
         }
         float shotgunMount = holdingShotgun ? PlayerShotgun.Mount : 0f;
         float shotgunRecoil = holdingShotgun ? PlayerShotgun.RecoilKick : 0f;
@@ -614,7 +728,9 @@ public class PlayerBodyAnimation : MonoBehaviour
         spinePitch += 18f * pickupBlend;
         spinePitch += (CarcassBackCarry.IsHandling ? 24f : 11f) * carryBlend;
         hipBob -= 0.025f * carryBlend;
-        Pose(hips, hipsRot, breathe * 1.2f * idleW, hipYaw, hipRoll);
+        // In the water the whole body tilts forward from the hips: nearly flat in the stroke,
+        // almost upright while treading.
+        Pose(hips, hipsRot, breathe * 1.2f * idleW + swimBodyPitch * swimBlend, hipYaw, hipRoll);
         if (hips != null)
             hips.localPosition = hipsPos + Vector3.up * hipBob;
 
@@ -624,7 +740,10 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(spine1, spine1Rot, spinePitch * 0.45f, spineTwist * 0.5f, 0f);
         Pose(spine2, spine2Rot, 6f + spinePitch * 0.2f, spineTwist * 0.25f, 0f);
         float ridingWeight = riding ? Ease(horse.MountProgress / 0.35f) : 0f;
-        Pose(neck, neckRot, Mathf.Lerp(8f, -spinePitch, ridingWeight), 0f, 0f);
+        float neckPitch = Mathf.Lerp(8f, -spinePitch, ridingWeight);
+        // A swimmer keeps the face forward, above the water, however far the body tilts.
+        float swimNeck = Mathf.Max(-58f, 8f - 0.85f * (swimBodyPitch + spinePitch * 1.65f));
+        Pose(neck, neckRot, Mathf.Lerp(neckPitch, swimNeck, swimBlend), 0f, 0f);
         // Legs point down in the bind pose, opposite the torso. Their pitch must be
         // reversed so crouching brings knees forward and heels back rather than bending backwards.
         Pose(leftUpLeg, leftUpLegRot, -leftThigh, 0f, leftThighRoll);
@@ -637,7 +756,7 @@ public class PlayerBodyAnimation : MonoBehaviour
         Pose(leftFoot, leftFootRot, leftAnkle, 0f, -leftThighRoll * 0.7f);
         Pose(rightFoot, rightFootRot, rightAnkle, 0f, -rightThighRoll * 0.7f);
         PoseArmsAndHands(hangL, hangR, leftArmPitch, rightArmPitch, leftElbow, rightElbow,
-            acting ? actionYaw : 0f, holdingAxe || holdingShotgun || holdingRod || CampfireBuild.Busy,
+            acting ? actionYaw : rodArmYaw, holdingAxe || holdingShotgun || holdingRod || CampfireBuild.Busy,
             holdingAxe && (!acting || throwTime >= 0f), holdingShotgun && !acting,
             shotgunMount, shotgunRecoil, shotgunPump);
     }
@@ -773,6 +892,20 @@ public class PlayerBodyAnimation : MonoBehaviour
             leftArmDir = Vector3.Slerp(leftArmDir, reach, pickupBlend);
             leftForeDir = Vector3.Slerp(leftForeDir, reach, pickupBlend);
         }
+        if (swimBlend > 0.001f)
+        {
+            // Shoulders follow the reaching arms; the arm targets were built in the tilted body frame.
+            Vector3 chestRight = swimChestRight, chestUp = swimChestUp;
+            float reach = Mathf.Clamp01(Vector3.Dot(swimArmR, chestUp));
+            PointAlong(rightShoulder, rightShoulderRot, Vector3.Slerp(Vector3.Slerp(right, down, 0.32f),
+                Vector3.Slerp(chestRight, chestUp, 0.12f + 0.25f * reach).normalized, swimBlend));
+            PointAlong(leftShoulder, leftShoulderRot, Vector3.Slerp(Vector3.Slerp(-right, down, 0.32f),
+                Vector3.Slerp(-chestRight, chestUp, 0.12f + 0.25f * reach).normalized, swimBlend));
+            rightArmDir = Vector3.Slerp(rightArmDir, swimArmR, swimBlend);
+            rightForeDir = Vector3.Slerp(rightForeDir, swimForeR, swimBlend);
+            leftArmDir = Vector3.Slerp(leftArmDir, swimArmL, swimBlend);
+            leftForeDir = Vector3.Slerp(leftForeDir, swimForeL, swimBlend);
+        }
         PointAlong(leftArm, leftArmRot, leftArmDir);
         PointAlong(rightArm, rightArmRot, rightArmDir);
         PointAlong(leftForeArm, leftForeArmRot, leftForeDir);
@@ -802,14 +935,139 @@ public class PlayerBodyAnimation : MonoBehaviour
             rightFingerDir = Vector3.Slerp(rightFingerDir, readyGrip, release);
             rightPalm = -right + up * 0.12f - fwd * 0.2f;
         }
+        if (swimBlend > 0.001f)
+        {
+            // Flat hands carry on the line of the forearm; palms turn with each phase of the stroke.
+            leftFingerDir = Vector3.Slerp(leftFingerDir, leftForeDir, swimBlend);
+            rightFingerDir = Vector3.Slerp(rightFingerDir, rightForeDir, swimBlend);
+            leftPalm = Vector3.Slerp(leftPalm, swimPalmL, swimBlend);
+            rightPalm = Vector3.Slerp(rightPalm, swimPalmR, swimBlend);
+        }
         AimBone(leftHand, leftHandRot, leftFingerDir, leftPalm);
         AimBone(rightHand, rightHandRot, rightFingerDir, rightPalm);
 
-        CurlFingers(leftFingers, leftFingerBind, restFingerEuler);
-        if (CampfireBuild.Active != null)
-            CurlFingers(rightFingers, rightFingerBind, gripFingerEuler, restFingerEuler, CampfireBuild.Active.Grip);
+        if (swimBlend > 0.001f)
+        {
+            // Fingers together and nearly straight, like paddles.
+            CurlFingers(leftFingers, leftFingerBind, swimFingerEuler, restFingerEuler, swimBlend);
+            CurlFingers(rightFingers, rightFingerBind, swimFingerEuler, restFingerEuler, swimBlend);
+        }
         else
-            CurlFingers(rightFingers, rightFingerBind, gripRight ? gripFingerEuler : restFingerEuler);
+        {
+            CurlFingers(leftFingers, leftFingerBind, restFingerEuler);
+            if (CampfireBuild.Active != null)
+                CurlFingers(rightFingers, rightFingerBind, gripFingerEuler, restFingerEuler, CampfireBuild.Active.Grip);
+            else
+                CurlFingers(rightFingers, rightFingerBind, gripRight ? gripFingerEuler : restFingerEuler);
+        }
+    }
+
+    static float Segment(float u, float start, float end)
+    {
+        return Ease((u - start) / (end - start));
+    }
+
+    /// <summary>
+    /// Breaststroke while moving, treading water while still, blended by speed.
+    /// Breaststroke (about 1.2–1.8 s a stroke): arms sweep out, pull in under the chest while the
+    /// head lifts to breathe, hands meet under the chin and shoot forward; the legs draw up and
+    /// whip-kick together as the arms extend; then a glide. Treading: an upright body, hands
+    /// sculling side to side at chest height and the legs circling (eggbeater).
+    /// Leg angles use this script's convention: thigh + = forward, knee − = bent,
+    /// roll − on the left / + on the right = knees apart.
+    /// </summary>
+    void SwimPose(float dt, out float lThigh, out float rThigh, out float lRoll, out float rRoll,
+        out float lKnee, out float rKnee, out float spineOut, out float bob, out float bodyPitch)
+    {
+        float stroke = Mathf.SmoothStep(0f, 1f, swimMove);
+        strokePhase = Mathf.Repeat(strokePhase + dt * Mathf.Lerp(0.55f, 0.85f, swimMove), 1f);
+        treadAngle = Mathf.Repeat(treadAngle + dt * 2f * Mathf.PI * 0.75f, 2f * Mathf.PI);
+        float u = strokePhase;
+
+        // ---- breaststroke timing
+        float outSweep = Segment(u, 0f, 0.18f);
+        float inSweep = Segment(u, 0.18f, 0.38f);
+        float tuck = Segment(u, 0.38f, 0.48f);
+        float shoot = Segment(u, 0.48f, 0.62f);
+        float recover = Segment(u, 0.40f, 0.58f);
+        float kick = Segment(u, 0.58f, 0.72f);
+        float breath = Mathf.Sin(Mathf.PI * Mathf.Clamp01((u - 0.12f) / 0.4f));
+        float glide = Segment(u, 0.70f, 0.85f) * (1f - Segment(u, 0.95f, 1f));
+
+        float strokeThigh = -4f + 46f * recover * (1f - kick);
+        float strokeKnee = -3f - 112f * recover * (1f - kick);
+        float strokeRoll = 18f * recover * (1f - kick) + 24f * Mathf.Sin(Mathf.PI * kick);
+        float strokePitch = 44f + 6f * glide - 12f * breath;
+        float strokeSpine = 2f - 7f * breath;
+        float strokeBob = 0.035f * breath - 0.03f * recover * (1f - kick);
+
+        // ---- treading water
+        float s = Mathf.Sin(treadAngle), c = Mathf.Cos(treadAngle);
+        float treadPitch = 8f;
+        float treadSpine = 3f;
+        float treadBob = 0.03f * Mathf.Sin(2f * treadAngle);
+
+        lThigh = Mathf.Lerp(38f + 12f * s, strokeThigh, stroke);
+        rThigh = Mathf.Lerp(38f - 12f * s, strokeThigh, stroke);
+        lKnee = Mathf.Lerp(-78f + 24f * c, strokeKnee, stroke);
+        rKnee = Mathf.Lerp(-78f - 24f * c, strokeKnee, stroke);
+        lRoll = -Mathf.Lerp(20f, strokeRoll, stroke);
+        rRoll = Mathf.Lerp(20f, strokeRoll, stroke);
+        spineOut = Mathf.Lerp(treadSpine, strokeSpine, stroke);
+        bob = Mathf.Lerp(treadBob, strokeBob, stroke);
+        bodyPitch = Mathf.Lerp(treadPitch, strokePitch, stroke);
+        // Head-first when diving, more upright when kicking for the surface.
+        bodyPitch += 30f * Mathf.Max(0f, -swimRise) - 10f * Mathf.Max(0f, swimRise);
+
+        // Arm targets in the tilted chest frame (U = toward the head, F = where the chest faces).
+        Quaternion tilt = Quaternion.AngleAxis((bodyPitch + spineOut * 1.65f) * swimBlend, transform.right);
+        Vector3 U = tilt * transform.up, F = tilt * transform.forward, R = transform.right;
+        swimChestUp = U;
+        swimChestRight = R;
+        StrokeArm(R, U, F, outSweep, inSweep, tuck, shoot, out Vector3 armR, out Vector3 foreR, out Vector3 palmR);
+        StrokeArm(-R, U, F, outSweep, inSweep, tuck, shoot, out Vector3 armL, out Vector3 foreL, out Vector3 palmL);
+        // Sculling: both hands sweep out and in together, palms angled down.
+        Vector3 treadArmR = (R * 0.72f + F * 0.5f - U * 0.42f).normalized;
+        Vector3 treadForeR = (F * 0.72f + R * (0.3f + 0.4f * s) - U * 0.18f).normalized;
+        Vector3 treadArmL = (-R * 0.72f + F * 0.5f - U * 0.42f).normalized;
+        Vector3 treadForeL = (F * 0.72f - R * (0.3f + 0.4f * s) - U * 0.18f).normalized;
+        Vector3 treadPalmR = -F * 0.8f + (-U * 0.9f + R * 0.35f * s) * 0.35f;
+        Vector3 treadPalmL = -F * 0.8f + (-U * 0.9f - R * 0.35f * s) * 0.35f;
+        swimArmR = Vector3.Slerp(treadArmR, armR, stroke);
+        swimForeR = Vector3.Slerp(treadForeR, foreR, stroke);
+        swimArmL = Vector3.Slerp(treadArmL, armL, stroke);
+        swimForeL = Vector3.Slerp(treadForeL, foreL, stroke);
+        swimPalmR = Vector3.Slerp(treadPalmR, palmR, stroke);
+        swimPalmL = Vector3.Slerp(treadPalmL, palmL, stroke);
+    }
+
+    /// <summary>
+    /// One arm through the breaststroke. <paramref name="side"/> is the arm's outward direction.
+    /// The palm vector follows this script's hand convention: −thumb × 0.8 + palm normal × 0.35.
+    /// </summary>
+    static void StrokeArm(Vector3 side, Vector3 U, Vector3 F, float outSweep, float inSweep, float tuck, float shoot,
+        out Vector3 arm, out Vector3 fore, out Vector3 palm)
+    {
+        // Glide: arms straight ahead past the head, palms facing down to the bottom.
+        Vector3 glideArm = (U * 0.97f + side * 0.12f + F * 0.18f).normalized;
+        Vector3 glideFore = (U * 0.98f + side * 0.05f + F * 0.12f).normalized;
+        Vector3 glidePalm = side * 0.8f + F * 0.35f;
+        // Catch: hands sweep apart, palms turned outward.
+        Vector3 catchArm = (U * 0.7f + side * 0.65f + F * 0.25f).normalized;
+        Vector3 catchFore = (U * 0.6f + side * 0.55f + F * 0.55f).normalized;
+        Vector3 catchPalm = F * 0.8f + side * 0.5f;
+        // Insweep: elbows stay high, the hands pull in under the chest.
+        Vector3 pullArm = (side * 0.8f + F * 0.5f + U * 0.15f).normalized;
+        Vector3 pullFore = (F * 0.75f - side * 0.55f + U * 0.35f).normalized;
+        Vector3 pullPalm = -U * 0.7f - F * 0.2f - side * 0.2f;
+        // Tuck: hands meet under the chin, ready to shoot forward.
+        Vector3 tuckArm = (F * 0.45f + U * 0.55f + side * 0.35f).normalized;
+        Vector3 tuckFore = (U * 0.85f - side * 0.35f + F * 0.35f).normalized;
+        Vector3 tuckPalm = -F * 0.8f - side * 0.35f;
+
+        arm = Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(glideArm, catchArm, outSweep), pullArm, inSweep), tuckArm, tuck), glideArm, shoot);
+        fore = Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(glideFore, catchFore, outSweep), pullFore, inSweep), tuckFore, tuck), glideFore, shoot);
+        palm = Vector3.Lerp(Vector3.Lerp(Vector3.Lerp(Vector3.Lerp(glidePalm, catchPalm, outSweep), pullPalm, inSweep), tuckPalm, tuck), glidePalm, shoot);
     }
 
     void ChopWeights(out float lift, out float drive, out float release)
@@ -940,6 +1198,11 @@ public class PlayerBodyAnimation : MonoBehaviour
             new Vector3(58f, 0f, 0f), new Vector3(68f, 0f, 0f), new Vector3(44f, 0f, 0f),
             new Vector3(18f, 28f, 0f), new Vector3(14f, 0f, 0f), new Vector3(16f, 0f, 0f)
         };
+
+        // Swimming: fingers together and nearly straight, thumb alongside.
+        swimFingerEuler = new Vector3[restFingerEuler.Length];
+        for (int i = 0; i < restFingerEuler.Length; i++)
+            swimFingerEuler[i] = restFingerEuler[i] * (i >= 12 ? 0.6f : 0.25f);
 
         leftFingers = new Transform[joints.Length];
         rightFingers = new Transform[joints.Length];

@@ -1,6 +1,10 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// The camp trader: sells meat for wood and hands out the pickaxe. Also races the player for the legendary
+/// animal and claims it if the player is too slow.
+/// </summary>
 public class Trader : MonoBehaviour
 {
     public static Trader Instance;
@@ -123,6 +127,9 @@ public class Trader : MonoBehaviour
         Debug.Log("The trader reached the legendary animal first.");
     }
 
+    /// <summary>
+    /// Records that the player took the legendary animal first, so the trader no longer claims it.
+    /// </summary>
     public void LegendaryTakenByPlayer()
     {
         legendaryTakenByPlayer = true;

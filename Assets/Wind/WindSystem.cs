@@ -2,8 +2,13 @@ using UnityEngine;
 
 namespace HuntingGame.Wind
 {
+    /// <summary>
+    /// The wind: a direction and strength that drift over time. Animals smell the hunter downwind; weather,
+    /// sound and the gun advisor also read it.
+    /// </summary>
     public class WindSystem : MonoBehaviour, IWind
     {
+        /// <summary>The active wind.</summary>
         public static WindSystem Current { get; private set; }
 
         [SerializeField] WindSettings settings;
@@ -21,9 +26,12 @@ namespace HuntingGame.Wind
         float minStrength = 0.25f;
         float maxStrength = 1f;
 
+        /// <summary>Direction the wind blows toward (flat, normalised).</summary>
         public Vector3 Direction => direction;
+        /// <summary>Wind strength, usually 0.25–1.</summary>
         public float Strength => strength;
 
+        /// <summary>Fixes the wind to a direction and strength until the next random change.</summary>
         public void SetFixed(Vector3 blowToward, float windStrength)
         {
             blowToward.y = 0f;

@@ -3,7 +3,15 @@ using UnityEngine;
 namespace HuntingGame.Senses
 {
     /// <summary>
-    /// Zero-order Sugeno pick for the gun that can land the shot.
+    /// Fuzzy rule-based classifier for the gun that can land the shot.
+    /// Inference: each rule's strength uses MIN for AND, MAX for OR and 1 − x for NOT
+    /// (Zadeh operators). Each gun's score is the MAX over the rules that recommend it.
+    /// Ammo and the small-animal rifle penalty are rule weights (certainty factors) that
+    /// scale a gun's score. The gun with the highest score wins (winner-takes-all,
+    /// no defuzzification), and it must clear a minimum score.
+    /// Membership functions are linear ramps (shoulders) over distance, size, speed,
+    /// alertness and wind; their break points are in <see cref="Bands"/>.
+    ///
     /// Distance sets the base fit. The animal in the sights moves it:
     /// a small, fast, or alert target favors the shotgun, a running or windy
     /// shot takes the sniper off, and an empty gun still scores nothing.
@@ -19,10 +27,15 @@ namespace HuntingGame.Senses
     /// deer fleeing (speed 1, alert 1), 200 m → rifle
     /// large (size 1), calm still, 25 m → shotgun
     /// large (size 1), calm still, 80 m → rifle
+    /// calm still deer, 200 m, wind 0.625 (game start) → sniper
     /// calm still deer, 200 m, wind 0.9 → rifle
     /// </summary>
     public static class GunChoiceFuzzy
     {
+        /// <summary>
+        /// Distance to the target and each gun's loaded rounds, magazine size and range, plus the gun in
+        /// hand.
+        /// </summary>
         public struct Sample
         {
             public float distance;
@@ -46,6 +59,7 @@ namespace HuntingGame.Senses
             public float alertness;
             public float wind;
 
+            /// <summary>A calm, standing, average-size deer in a light wind.</summary>
             public static Target Deer()
             {
                 return new Target
@@ -58,6 +72,10 @@ namespace HuntingGame.Senses
             }
         }
 
+        /// <summary>
+        /// Break points of every membership function (where each ramp starts and ends), the rule weights,
+        /// the minimum score and the margin for keeping the gun in hand.
+        /// </summary>
         [System.Serializable]
         public struct Bands
         {
@@ -98,6 +116,7 @@ namespace HuntingGame.Senses
             public float scoreFloor;
             public float holdMargin;
 
+            /// <summary>The tuned default break points used in the game.</summary>
             public static Bands Standard()
             {
                 return new Bands
@@ -123,8 +142,10 @@ namespace HuntingGame.Senses
                     calmGone = 0.5f,
                     alertStart = 0.45f,
                     alertFull = 0.7f,
-                    windCalmFull = 0.35f,
-                    windCalmGone = 0.6f,
+                    // Matched to WindSystem, which blows 0.25–1 and starts at 0.625:
+                    // the sniper is fully trusted in the calmer half and ruled out only in a gale.
+                    windCalmFull = 0.55f,
+                    windCalmGone = 0.95f,
                     smallGunStart = 35f,
                     smallGunGone = 55f,
                     fastGunStart = 18f,
@@ -139,6 +160,10 @@ namespace HuntingGame.Senses
             }
         }
 
+        /// <summary>
+        /// The result: the recommended gun, each gun's score, and why nothing was picked when the answer is
+        /// None.
+        /// </summary>
         public struct Choice
         {
             public HuntWeapon weapon;
@@ -149,11 +174,16 @@ namespace HuntingGame.Senses
             public bool loadedButPoorFit;
         }
 
+        /// <summary>Picks a gun for a calm deer with the standard bands.</summary>
         public static Choice Choose(Sample sample)
         {
             return Choose(sample, Target.Deer(), Bands.Standard());
         }
 
+        /// <summary>
+        /// Runs the fuzzy rules for a sample, a target and a set of bands, and returns the best gun with
+        /// every score.
+        /// </summary>
         public static Choice Choose(Sample sample, Target target, Bands bands)
         {
             float shotgunRange = sample.shotgunRange > 1f ? sample.shotgunRange : 120f;
@@ -176,6 +206,8 @@ namespace HuntingGame.Senses
             float shotgun = 0f;
             if (distance <= shotgunRange)
             {
+                // Shotgun fits IF close, OR (small AND within bird range), OR ((fast OR alert)
+                // AND near), OR (big AND near).
                 float close = ShotgunFit(distance, shotgunRange, bands);
                 float smallReach = Mathf.Min(small, RampDown(distance, bands.smallGunStart, bands.smallGunGone));
                 float rush = Mathf.Min(Mathf.Max(fast, alert), RampDown(distance, bands.fastGunStart, bands.fastGunGone));
@@ -188,6 +220,7 @@ namespace HuntingGame.Senses
             float rifleAnimal = Mathf.Max(bands.smallRifleFloor, 1f - bands.smallRiflePenalty * small);
             float rifle = RifleFit(distance, rifleRange, bands) * rifleAmmo * rifleAnimal;
 
+            // Rule: sniper fits IF NOT small AND still AND calm AND wind is calm.
             float sniperAnimal = Mathf.Min(1f - small, Mathf.Min(still, Mathf.Min(calm, calmWind)));
             float sniper = SniperFit(distance, sniperRange, bands) * sniperAmmo * sniperAnimal;
 

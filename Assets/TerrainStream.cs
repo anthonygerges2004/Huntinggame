@@ -16,8 +16,13 @@ public class TerrainStream : MonoBehaviour
 
     readonly List<Chunk> chunks = new List<Chunk>();
 
+    /// <summary>Number of terrain tiles being managed.</summary>
     public int ChunkCount => chunks.Count;
 
+    /// <summary>
+    /// Takes over the world's terrain tiles: keeps them drawn and solid, applies the culling settings, and
+    /// connects neighbouring tiles so their edges match.
+    /// </summary>
     public void Setup(List<Terrain> terrains)
     {
         chunks.Clear();

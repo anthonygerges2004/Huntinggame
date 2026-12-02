@@ -4,6 +4,10 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
+/// <summary>
+/// The hand axe: chopping trees (one swing or repeated chopping), striking with the blade, and throwing.
+/// Detects the blade hitting wood and drives the chop animation.
+/// </summary>
 [DefaultExecutionOrder(2100)]
 public class AxeSwing : MonoBehaviour
 {
@@ -34,7 +38,9 @@ public class AxeSwing : MonoBehaviour
     Quaternion restRot;
     bool swinging;
     bool releasePending;
+    /// <summary>True during any swing.</summary>
     public bool IsSwinging => swinging;
+    /// <summary>True while repeatedly chopping a tree.</summary>
     public bool IsChopping => repeatChop;
     bool repeatChop;
     bool sessionSwing;
@@ -122,6 +128,10 @@ public class AxeSwing : MonoBehaviour
             || (PlayerHealth.Instance != null && PlayerHealth.Instance.isDead);
     }
 
+    /// <summary>
+    /// Starts chopping the tree in front of the player. Refused while moving, talking, or when something
+    /// else is in reach.
+    /// </summary>
     public bool StartChopping(HarvestableTree target)
     {
         if (target == null || swinging || !target.CanBeChopped || GameplayBlocked() || !HasAxe || Inventory.Instance == null
@@ -134,6 +144,7 @@ public class AxeSwing : MonoBehaviour
         return true;
     }
 
+    /// <summary>Stops repeated chopping after the current swing.</summary>
     public void StopChopping()
     {
         repeatChop = false;
@@ -371,6 +382,7 @@ public class AxeSwing : MonoBehaviour
         return axe.TransformPoint(bladeLocal);
     }
 
+    /// <summary>Checks whether the moving blade has hit the tree this swing and, if so, cuts it.</summary>
     public void TryTreeContact()
     {
         if (!swinging || !strikeActive || treeContact) return;
@@ -416,6 +428,10 @@ public class AxeSwing : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Sweeps a small sphere along the blade's path and returns the nearest surface it hits, ignoring the
+    /// player and the axe itself.
+    /// </summary>
     public static bool TryBladeSurface(Vector3 from, Vector3 to, Transform owner, Transform held, out RaycastHit closest)
     {
         closest = default;
@@ -558,6 +574,7 @@ public class AxeSwing : MonoBehaviour
         Vector3 direction = target - HeldVisual().position;
         return Vector3.Dot(direction, sight.direction) > 0f ? direction.normalized : sight.direction;
     }
+    /// <summary>Returns the axe to the hand after it was thrown and picked up.</summary>
     public void GiveBack()
     {
         HasAxe = true;

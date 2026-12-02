@@ -11,6 +11,7 @@ using UnityEditor;
 [DisallowMultipleComponent]
 public class RideableHorse : MonoBehaviour
 {
+    /// <summary>The horse the player is riding, or null on foot.</summary>
     public static RideableHorse Mounted { get; private set; }
 
     public float mountRange = 3.6f;
@@ -21,6 +22,7 @@ public class RideableHorse : MonoBehaviour
     [Min(1f)] public float gallopDurationSeconds = 180f;
     [Min(1f)] public float staminaRecoverySeconds = 60f;
 
+    /// <summary>Gallop stamina, from 0 (winded) to 1 (fresh).</summary>
     public float Stamina01 { get; private set; } = 1f;
     bool winded;
     float travelSpeed;
@@ -46,15 +48,34 @@ public class RideableHorse : MonoBehaviour
     Vector3 mountStart, mountFlank, approachCorner;
     Quaternion mountStartRotation;
     float approachDuration, mountElapsed, previousHeading;
+    /// <summary>Which side the rider gets on and off: -1 left, 1 right.</summary>
     public float MountSide { get; private set; }
-    public float MountProgress => Mathf.Clamp01((mountElapsed - approachDuration) / ClimbDuration);
-    public bool IsMounting => rider != null && MountProgress < 1f;
+    // Dismounting plays the climb backwards (1 -> 0), so the rider's body, legs and hands
+    // retrace the mount: rise off the seat, swing the leg back over, slide down the flank.
+    public float MountProgress => dismounting
+        ? Mathf.Clamp01(1f - dismountElapsed / DismountClimb)
+        : Mathf.Clamp01((mountElapsed - approachDuration) / ClimbDuration);
+    /// <summary>True while climbing on or off; steering and the mount key are ignored then.</summary>
+    public bool IsMounting => rider != null && (dismounting || MountProgress < 1f);
+    /// <summary>True while climbing off.</summary>
+    public bool IsDismounting => rider != null && dismounting;
+    const float DismountClimb = 1.2f, DismountStep = 0.6f;
+    bool dismounting;
+    float dismountElapsed;
+    Vector3 dismountFlank, dismountStand;
+    Quaternion dismountFacing;
+    /// <summary>
+    /// How fast the rider is walking during mount and dismount steps, for the leg animation.
+    /// </summary>
     public float ApproachSpeed { get; private set; }
+    /// <summary>Sideways lean into turns, -1 to 1, for the rider's body.</summary>
     public float TurnLean { get; private set; }
     static float nextLivestockScan;
 
+    /// <summary>True while the player is on a horse.</summary>
     public static bool IsRiding => Mounted != null;
 
+    /// <summary>True if an object looks like a horse, by its name or its animator.</summary>
     public static bool IsHorse(GameObject go)
     {
         if (go == null)
@@ -67,6 +88,7 @@ public class RideableHorse : MonoBehaviour
                anim.runtimeAnimatorController.name.IndexOf("Horse", System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
+    /// <summary>Makes a horse in the scene rideable and lets it wander when nobody rides it.</summary>
     public static void TagHorseIfNeeded(GameObject go)
     {
         if (go == null || !IsHorse(go))
@@ -87,11 +109,19 @@ public class RideableHorse : MonoBehaviour
         go.AddComponent<RideableHorse>();
     }
 
+    /// <summary>
+    /// Where the rider sits, on the saddle (raised a little if a saddle or pad is fitted).
+    /// </summary>
     public Vector3 SeatPosition => saddle.position + transform.up * (SeatPadding * transform.lossyScale.y);
     float SeatPadding => (Wears(HorseTackShop.Gear.Saddle) ? 0.045f : 0f) + (Wears(HorseTackShop.Gear.Pad) ? 0.012f : 0f);
 
+    /// <summary>True if this horse wears a piece of tack from the tack shop.</summary>
     public bool Wears(HorseTackShop.Gear gear) => tack.Contains(gear);
 
+    /// <summary>
+    /// Buys and fits a piece of tack (saddle, leg wraps or pad) and applies its bonus. Returns a message
+    /// for the player.
+    /// </summary>
     internal string FitTack(HorseTackShop.Offer offer, Inventory inventory)
     {
         if (Wears(offer.gear)) return offer.label + " is already fitted to this horse.";
@@ -130,12 +160,20 @@ public class RideableHorse : MonoBehaviour
         }
         return offer.label + " fitted. " + offer.Benefit + " for this horse.";
     }
+    /// <summary>How much the horse is galloping, 0–1.</summary>
     public float GallopBlend => animState;
+    /// <summary>How much the horse is walking (not galloping), 0–1.</summary>
     public float WalkBlend => animVert * (1f - animState);
+    /// <summary>
+    /// Current stride angle in radians, read from the horse animation, so the rider moves in time.
+    /// </summary>
     public float StrideAngle { get; private set; }
     // The gallop has one suspension phase per stride, just as the leading foreleg leaves the ground.
     public float RiderLift => animState * (0.055f + 0.045f * Mathf.Cos(StrideAngle));
 
+    /// <summary>
+    /// True when the axe should not swing: while riding or when standing at a horse (E mounts instead).
+    /// </summary>
     public static bool BlocksAxeSwing()
     {
         if (Mounted != null)
@@ -149,6 +187,7 @@ public class RideableHorse : MonoBehaviour
         return near != null;
     }
 
+    /// <summary>Handles the E key: mounts the nearest horse in reach or starts dismounting.</summary>
     public static void TryHandleMountKey(PlayerMove player)
     {
         if (player == null || Keyboard.current == null || !Keyboard.current.eKey.wasPressedThisFrame)
@@ -220,7 +259,10 @@ public class RideableHorse : MonoBehaviour
     {
         if (lastDriveFrame != Time.frameCount)
         {
-            if (rider != null)
+            // Keep a dismount moving even on frames the player can't drive (menus, freezes).
+            if (dismounting)
+                AdvanceDismount(Time.deltaTime);
+            else if (rider != null)
             {
                 ResetGait();
                 ApproachSpeed = 0f;
@@ -262,6 +304,11 @@ public class RideableHorse : MonoBehaviour
         Vector3 feetOffset = riderController == null ? Vector3.zero :
             rider.transform.TransformVector(riderController.center - Vector3.up * (riderController.height * 0.5f));
         Vector3 seated = SeatPosition - Vector3.up * 0.92f - feetOffset;
+        if (dismounting)
+        {
+            SyncDismount(seated, heading);
+            return;
+        }
         if (!IsMounting)
         {
             rider.transform.SetPositionAndRotation(seated, heading);
@@ -292,6 +339,93 @@ public class RideableHorse : MonoBehaviour
         rider.transform.SetPositionAndRotation(position, Quaternion.Slerp(facingFlank, heading, cross));
     }
 
+    void SyncDismount(Vector3 seated, Quaternion heading)
+    {
+        Quaternion facingFlank = heading * Quaternion.Euler(0f, -MountSide * 38f, 0f);
+        if (dismountElapsed < DismountClimb)
+        {
+            // The mount's curves run backwards: lift off the saddle, swing the leg back across,
+            // then lower down the flank until the boots meet the ground.
+            float p = MountProgress;
+            float rise = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.60f, p));
+            float cross = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.34f, 0.84f, p));
+            float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.66f, 1f, p));
+            Vector3 position = Vector3.Lerp(dismountFlank, seated, cross);
+            position.y = Mathf.Lerp(dismountFlank.y, seated.y + 0.23f, rise) - 0.23f * settle;
+            // A little give in the knees as the weight lands.
+            float land = Mathf.InverseLerp(0.2f, 0f, p);
+            position.y -= 0.05f * Mathf.Sin(Mathf.PI * land);
+            rider.transform.SetPositionAndRotation(position, Quaternion.Slerp(facingFlank, heading, cross));
+            return;
+        }
+
+        // Standing beside the horse: turn and take a step back to clear its side.
+        float t = Mathf.Clamp01((dismountElapsed - DismountClimb) / DismountStep);
+        float move = Mathf.SmoothStep(0f, 1f, t);
+        rider.transform.SetPositionAndRotation(Vector3.Lerp(dismountFlank, dismountStand, move),
+            Quaternion.Slerp(facingFlank, dismountFacing, Mathf.SmoothStep(0f, 1f, t / 0.7f)));
+    }
+
+    void AdvanceDismount(float deltaTime)
+    {
+        if (rider == null)
+        {
+            dismounting = false;
+            return;
+        }
+        Vector3 before = rider.transform.position;
+        dismountElapsed += Mathf.Max(0f, deltaTime);
+        SyncRiderTransform();
+        // While stepping away the legs walk at the speed the body actually moves.
+        ApproachSpeed = dismountElapsed > DismountClimb && deltaTime > 0f
+            ? HorizontalDistance(before, rider.transform.position) / deltaTime : 0f;
+        RecoverStamina(deltaTime);
+        if (dismountElapsed >= DismountClimb + DismountStep)
+            FinishDismount(false);
+    }
+
+    Vector3 RiderFeetOffset()
+    {
+        return riderController == null ? Vector3.up * -1.05f :
+            rider.transform.TransformVector(riderController.center - Vector3.up * (riderController.height * 0.5f));
+    }
+
+    // Where the rider's origin goes when their boots stand on the ground at this point.
+    Vector3 StandingAt(Vector3 point, Vector3 feetOffset)
+    {
+        if (WorldGround.TryGetGround(point, out Vector3 ground, out _))
+            point.y = ground.y;
+        else
+            point.y = transform.position.y;
+        return point - feetOffset + Vector3.up * 0.02f;
+    }
+
+    // Step off on the side you got on from, unless a wall, tree or fence is in the way.
+    float PickDismountSide(float flankDistance)
+    {
+        float preferred = MountSide != 0f ? MountSide : -1f;
+        if (SideIsClear(preferred, flankDistance)) return preferred;
+        if (SideIsClear(-preferred, flankDistance)) return -preferred;
+        return preferred;
+    }
+
+    bool SideIsClear(float side, float flankDistance)
+    {
+        float radius = riderController != null ? riderController.radius : 0.3f;
+        float height = riderController != null ? riderController.height : 1.8f;
+        Vector3 point = transform.position + transform.right * (side * (flankDistance + 0.6f));
+        float baseY = WorldGround.TryGetGround(point, out Vector3 ground, out _) ? ground.y : transform.position.y;
+        Vector3 bottom = new Vector3(point.x, baseY + radius + 0.3f, point.z);
+        Vector3 top = new Vector3(point.x, baseY + Mathf.Max(radius + 0.3f, height - radius), point.z);
+        foreach (Collider hit in Physics.OverlapCapsule(bottom, top, radius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.transform.IsChildOf(transform) || (rider != null && hit.transform.IsChildOf(rider.transform)))
+                continue;
+            return false;
+        }
+        return true;
+    }
+
     void EnsureSaddle()
     {
         Transform existing = transform.Find("Saddle");
@@ -312,9 +446,10 @@ public class RideableHorse : MonoBehaviour
     void OnDisable()
     {
         if (Mounted == this)
-            Dismount();
+            Dismount(instant: true);
     }
 
+    /// <summary>Starts mounting: the player walks to the horse's side and climbs on.</summary>
     public void Mount(PlayerMove player)
     {
         if (player == null || Mounted != null)
@@ -323,6 +458,8 @@ public class RideableHorse : MonoBehaviour
         rider = player;
         riderController = player.GetComponent<CharacterController>();
         Mounted = this;
+        dismounting = false;
+        dismountElapsed = 0f;
         mountStart = player.transform.position;
         mountStartRotation = player.transform.rotation;
         MountSide = Vector3.Dot(mountStart - SeatPosition, transform.right) <= 0f ? -1f : 1f;
@@ -368,6 +505,7 @@ public class RideableHorse : MonoBehaviour
         }
     }
 
+    /// <summary>Makes this horse the hermit's fast steed.</summary>
     public void ConfigureHermitSteed()
     {
         walkSpeed = 5f;
@@ -377,23 +515,65 @@ public class RideableHorse : MonoBehaviour
         mountRange = 3.2f;
     }
 
-    public void Dismount()
+    /// <summary>
+    /// Climbs down from the horse. Normally animated: the rider reverses the mount, lands beside
+    /// the horse and steps back, and the controls return when the boots are on the ground.
+    /// <paramref name="instant"/> skips straight to standing (horse removed, scene change).
+    /// </summary>
+    public void Dismount(bool instant = false)
     {
         if (rider == null)
         {
+            dismounting = false;
             Mounted = null;
             return;
         }
+        if (instant)
+        {
+            FinishDismount(true);
+            return;
+        }
+        if (dismounting)
+            return;
 
+        ResetGait();
+        PlayerMove.SetGait(false, false, false, 1f);
+        Vector3 feetOffset = RiderFeetOffset();
+        float height = SeatPosition.y - transform.position.y;
+        float flankDistance = Mathf.Clamp(height * 0.35f + 0.25f, 0.55f, 1.05f);
+        MountSide = PickDismountSide(flankDistance);
+        Vector3 flank = SeatPosition + transform.right * (MountSide * flankDistance) - transform.forward * 0.14f;
+        dismountFlank = StandingAt(flank, feetOffset);
+        Vector3 clear = flank + transform.right * (MountSide * 0.55f) - transform.forward * 0.25f;
+        dismountStand = StandingAt(clear, feetOffset);
+        // End up facing roughly where the horse faces, turned slightly away from it.
+        dismountFacing = Quaternion.Euler(0f, transform.eulerAngles.y + MountSide * 25f, 0f);
+        dismountElapsed = 0f;
+        dismounting = true;
+        mountElapsed = approachDuration + ClimbDuration;
+        SyncRiderTransform();
+    }
+
+    void FinishDismount(bool teleport)
+    {
         Transform body = rider.transform;
-        Vector3 off = transform.position + transform.right * 1.6f;
-        if (WorldGround.TryGetGround(off, out Vector3 ground, out _))
-            off = ground + Vector3.up * 1.05f;
+        if (teleport)
+        {
+            Vector3 off = transform.position + transform.right * 1.6f;
+            if (WorldGround.TryGetGround(off, out Vector3 ground, out _))
+                off = ground + Vector3.up * 1.05f;
+            else
+                off.y = body.position.y;
+            body.position = off;
+            body.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        }
         else
-            off.y = body.position.y;
-
-        body.position = off;
-        body.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        {
+            body.SetPositionAndRotation(dismountStand, dismountFacing);
+        }
+        dismounting = false;
+        dismountElapsed = 0f;
+        ApproachSpeed = 0f;
 
         if (riderController != null)
             riderController.enabled = true;
@@ -412,12 +592,22 @@ public class RideableHorse : MonoBehaviour
         if (Inventory.Instance != null) Inventory.Instance.ApplySelectedWeapon(false);
     }
 
+    /// <summary>
+    /// Moves the ridden horse for one frame from the player's input (WASD, Shift to gallop), and runs the
+    /// mount and dismount animations.
+    /// </summary>
     public void Drive(Vector2 input, bool running, float deltaTime)
     {
         if (rider == null)
             return;
 
         lastDriveFrame = Time.frameCount;
+        if (dismounting)
+        {
+            // The horse stands still while the rider climbs down.
+            AdvanceDismount(deltaTime);
+            return;
+        }
         if (IsMounting)
         {
             Vector3 before = rider.transform.position;
@@ -470,6 +660,9 @@ public class RideableHorse : MonoBehaviour
             winded = false;
     }
 
+    /// <summary>
+    /// Plays the walk animation at the right speed while the horse wanders with nobody on it.
+    /// </summary>
     internal void SetWanderGait(float groundSpeed)
     {
         if (rider == null)
@@ -503,6 +696,7 @@ public class RideableHorse : MonoBehaviour
         SetHorseAnim(0f, 0f, false);
     }
 
+    /// <summary>Places a horse from the animal pack at a position and makes it rideable.</summary>
     public static GameObject SpawnByPath(Vector3 position, float height, Transform parent = null)
     {
         GameObject prefab = LoadHorsePrefab();
@@ -555,6 +749,10 @@ public class RideableHorse : MonoBehaviour
         return Resources.Load<GameObject>("Animals/Horse_001");
     }
 
+    /// <summary>
+    /// Makes every horse among the village livestock rideable. Checks at most every 4 seconds unless
+    /// forced.
+    /// </summary>
     public static void EnsureOnLivestock(bool force = false)
     {
         if (!force && Time.time < nextLivestockScan)

@@ -124,6 +124,33 @@ public class DeerThreatFuzzyTests
     }
 
     [Test]
+    public void SightFadesOutAtTheEdgeOfView()
+    {
+        DeerThreatFuzzy.Sample look = new DeerThreatFuzzy.Sample
+        {
+            smellRange = 1f,
+            hearRange = 0f,
+            sightRange = Sight,
+            windAlignment = -1f,
+            viewDot = 1f,
+            viewEdgeDot = Edge,
+            noise = 0.5f,
+            timeOfDay = -1f
+        };
+
+        look.distance = Sight * 0.8f;
+        float inside = DeerThreatFuzzy.Evaluate(look);
+        look.distance = Sight * 0.995f;
+        float edge = DeerThreatFuzzy.Evaluate(look);
+        look.distance = Sight;
+        float limit = DeerThreatFuzzy.Evaluate(look);
+
+        Assert.Greater(inside, 0.3f);
+        Assert.Less(edge, 0.02f);
+        Assert.AreEqual(0f, limit, 0.0001f);
+    }
+
+    [Test]
     public void PartialCover_IsLessAlarmingThanAClearLook()
     {
         DeerThreatFuzzy.Sample look = new DeerThreatFuzzy.Sample

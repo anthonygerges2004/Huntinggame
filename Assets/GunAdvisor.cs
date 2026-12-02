@@ -9,6 +9,10 @@ using UnityEngine;
 /// </summary>
 public class GunAdvisor : MonoBehaviour
 {
+    /// <summary>
+    /// The advice line shown on the HUD, for example "Use 2 Rifle · Deer · 80 m". Empty when nothing is in
+    /// the sights.
+    /// </summary>
     public static string Line { get; private set; } = "";
 
     [Tooltip("Seconds between looks. 0.2 is five times a second.")]
@@ -38,7 +42,21 @@ public class GunAdvisor : MonoBehaviour
     {
         if (bands.shotgunCloseGone <= bands.shotgunCloseFull)
             bands = GunChoiceFuzzy.Bands.Standard();
+        // Scenes saved before the wind bands were matched to WindSystem keep the old
+        // 0.35/0.6 values, which ruled the sniper out for most of the game. Upgrade them.
+        if (Mathf.Approximately(bands.windCalmFull, 0.35f) && Mathf.Approximately(bands.windCalmGone, 0.6f))
+        {
+            GunChoiceFuzzy.Bands standard = GunChoiceFuzzy.Bands.Standard();
+            bands.windCalmFull = standard.windCalmFull;
+            bands.windCalmGone = standard.windCalmGone;
+        }
     }
+
+    // The animal in the sights last look, to measure how fast it is really moving.
+    static Animal tracked;
+    static Vector3 trackedFrom;
+    static float trackedAt;
+    static float trackedSpeed01;
 
     void LateUpdate()
     {
@@ -135,30 +153,44 @@ public class GunAdvisor : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 0 standing, 1 at the animal's full flight speed, measured from how far it moved
+    /// since the last look. A new target starts from its state until it can be measured.
+    /// </summary>
     static float SpeedOf(Animal animal)
     {
-        if (animal.Fleeing && !animal.Limping)
-            return 1f;
-        if (animal.Limping)
-            return 0.35f;
-        return 0f;
+        Vector3 here = animal.transform.position;
+        float now = Time.time;
+        if (animal != tracked || now - trackedAt > 1f)
+        {
+            tracked = animal;
+            trackedFrom = here;
+            trackedAt = now;
+            trackedSpeed01 = animal.Fleeing && !animal.Limping ? 1f : animal.Limping ? 0.35f : 0f;
+            return trackedSpeed01;
+        }
+
+        float elapsed = now - trackedAt;
+        if (elapsed < 0.05f)
+            return trackedSpeed01;
+        Vector3 moved = here - trackedFrom;
+        moved.y = 0f;
+        float metresPerSecond = moved.magnitude / elapsed;
+        float measured = Mathf.Clamp01(metresPerSecond / Mathf.Max(0.5f, animal.fleeSpeed));
+        // Light smoothing so one stumble or a bound does not flip the advice.
+        trackedSpeed01 = Mathf.Lerp(trackedSpeed01, measured, 0.6f);
+        trackedFrom = here;
+        trackedAt = now;
+        return trackedSpeed01;
     }
 
+    /// <summary>The deer's own fuzzy threat score (0–1), so a wary animal reads as wary.</summary>
     static float AlertOf(Animal animal)
     {
         AnimalBrain brain = animal.GetComponent<AnimalBrain>();
         if (brain == null)
             return animal.Fleeing ? 1f : 0f;
-
-        switch (brain.State)
-        {
-            case AnimalAiState.Alert:
-                return 0.65f;
-            case AnimalAiState.Flee:
-                return 1f;
-            default:
-                return animal.Fleeing ? 1f : 0f;
-        }
+        return Mathf.Max(brain.Alertness, animal.Fleeing ? 0.9f : 0f);
     }
 
     static bool TryAim(out Animal aimed, out float distance)

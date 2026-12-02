@@ -68,6 +68,32 @@ public class GameCullingTests
     }
 
     [Test]
+    public void ViewDistance_IsMeasuredFromTheDrawingCamera_AndShrinksWhenZoomed()
+    {
+        Camera before = GameCulling.ViewOverride;
+        try
+        {
+            GameCulling.ViewOverride = camera;
+            camera.fieldOfView = 60f;
+            Assert.AreEqual(100f, GameCulling.ViewDistance(new Vector3(0f, 0f, 100f)), 0.01f);
+            camera.fieldOfView = 90f; // a wide view never hides things sooner
+            Assert.AreEqual(100f, GameCulling.ViewDistance(new Vector3(0f, 0f, 100f)), 0.01f);
+            camera.fieldOfView = 10f; // a scope keeps far subjects drawn
+            Assert.Less(GameCulling.ViewDistance(new Vector3(0f, 0f, 300f)), 170f);
+        }
+        finally { GameCulling.ViewOverride = before; }
+    }
+
+    [Test]
+    public void DistanceCulling_HasADeadBandSoNothingBlinksOnTheLine()
+    {
+        Assert.IsTrue(GameCulling.StaysVisible(false, 169f, 170f));
+        Assert.IsFalse(GameCulling.StaysVisible(false, 171f, 170f));
+        Assert.IsTrue(GameCulling.StaysVisible(true, 180f, 170f));
+        Assert.IsFalse(GameCulling.StaysVisible(true, 190f, 170f));
+    }
+
+    [Test]
     public void MinimapCamera_UsesShorterFarClip()
     {
         GameCulling.ApplyToCamera(camera, minimap: true);
@@ -111,20 +137,22 @@ public class GameCullingTests
             propType.GetField("root").SetValue(prop, root);
             var update = typeof(OpenWorld).GetMethod("ApplyPropLod", BindingFlags.NonPublic | BindingFlags.Instance);
             void At(float distance) => update.Invoke(world, new object[] { prop, distance });
+            // The cutoff follows the Graphics preset's shadow distance.
+            float cutoff = GraphicsQuality.ShadowCutoff;
 
-            At(90f);
+            At(cutoff);
             Assert.AreEqual(ShadowCastingMode.Off, renderer.shadowCastingMode);
-            At(89f);
+            At(cutoff - 1f);
             Assert.AreEqual(ShadowCastingMode.On, renderer.shadowCastingMode);
             propType.GetField("tree").SetValue(prop, true);
-            At(91f);
+            At(cutoff + 1f);
             var cut = new GameObject("Fresh cut");
             cut.transform.SetParent(root.transform);
             var mark = cut.AddComponent<MeshRenderer>();
             mark.shadowCastingMode = ShadowCastingMode.On;
-            At(91f);
+            At(cutoff + 1f);
             Assert.AreEqual(ShadowCastingMode.Off, mark.shadowCastingMode);
-            At(89f);
+            At(cutoff - 1f);
             Assert.AreEqual(ShadowCastingMode.On, mark.shadowCastingMode);
         }
         finally { Object.DestroyImmediate(root); }

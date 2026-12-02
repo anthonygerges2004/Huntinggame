@@ -23,7 +23,9 @@ public class AnimalCarcass : MonoBehaviour
 
     /// <summary>The carcass the player is standing at, if any.</summary>
     public static AnimalCarcass Focus { get; private set; }
+    /// <summary>True while the player stands at a carcass.</summary>
     public static bool PlayerNear => Focus != null;
+    /// <summary>Progress of holding the key to skin the carcass, 0–1, or 0 for a short tap.</summary>
     public static float SkinProgress01 => holding && holdTime > TapWindow ? Mathf.Clamp01(holdTime / HoldToSkin) : 0f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -36,6 +38,9 @@ public class AnimalCarcass : MonoBehaviour
         holdTime = 0f;
     }
 
+    /// <summary>
+    /// Turns a dead animal into a carcass that can be skinned or picked up for the goods it carries.
+    /// </summary>
     public static AnimalCarcass Create(Animal animal, HuntGoods goods)
     {
         if (animal == null || goods == null)

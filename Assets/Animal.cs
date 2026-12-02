@@ -2,6 +2,10 @@ using HuntingGame.Animals;
 using HuntingGame.Tracking;
 using UnityEngine;
 
+/// <summary>
+/// Broad animal groups: birds, deer, large animals, legendary night creatures, and other game (boar, pig
+/// and more, see <c>QuarryKind</c>).
+/// </summary>
 public enum AnimalKind
 {
     Bird,
@@ -11,12 +15,20 @@ public enum AnimalKind
     Game
 }
 
+/// <summary>
+/// A huntable animal: movement on the ground, fleeing and returning home, day/night presence, being shot
+/// (with head, chest, leg or body hit zones), wounds and limping, death, and the carcass it leaves. Its
+/// decisions come from an attached <c>AnimalBrain</c> when there is one.
+/// </summary>
 public class Animal : MonoBehaviour
 {
     public AnimalKind kind = AnimalKind.Deer;
     public FlyerKind flyer = FlyerKind.Sparrow;
     public QuarryKind quarry = QuarryKind.None;
 
+    /// <summary>
+    /// True for big-bodied animals (large, legendary, boar, pig), which bleed heavily when hit.
+    /// </summary>
     public bool HeavyShot =>
         kind == AnimalKind.Large || kind == AnimalKind.Legendary ||
         (kind == AnimalKind.Game && (quarry == QuarryKind.Boar || quarry == QuarryKind.Pig));
@@ -84,8 +96,11 @@ public class Animal : MonoBehaviour
     bool suspendSelfTick;
     AnimalBrain brain;
 
+    /// <summary>True once the animal has been killed.</summary>
     public bool Dead => dead;
+    /// <summary>True while a shot bird is falling out of the sky.</summary>
     public bool Falling => dropping;
+    /// <summary>True while the animal is running away.</summary>
     public bool Fleeing => fleeing;
 
     /// <summary>True once the adrenaline bolt or the stumble is over and the deer is favoring a side.</summary>
@@ -114,6 +129,7 @@ public class Animal : MonoBehaviour
         }
     }
 
+    /// <summary>Where the animal lives and returns to after fleeing.</summary>
     public Vector3 HomePosition => homePos;
 
     static readonly int VerticalAnimation = Animator.StringToHash("Vert");
@@ -154,11 +170,19 @@ public class Animal : MonoBehaviour
         Simulate(Time.deltaTime);
     }
 
+    /// <summary>
+    /// When true, the animal stops updating itself; the AI scheduler calls <c>Simulate</c> instead, so
+    /// far-away animals can update less often.
+    /// </summary>
     public void SetSuspendSelfTick(bool suspend)
     {
         suspendSelfTick = suspend;
     }
 
+    /// <summary>
+    /// Hides or shows the animal for the time of day (night creatures only appear at night) and keeps it on
+    /// the ground.
+    /// </summary>
     public void SimulatePresence()
     {
         if (dead)
@@ -171,6 +195,7 @@ public class Animal : MonoBehaviour
             SetPresent(shouldBePresent);
     }
 
+    /// <summary>Runs one AI and movement update of the given length, in seconds.</summary>
     public void Simulate(float delta)
     {
         step = delta;
@@ -384,6 +409,10 @@ public class Animal : MonoBehaviour
         return objectName.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
+    /// <summary>
+    /// True if the animal should be in the world now: always for day animals, only at night for nocturnal
+    /// and legendary ones.
+    /// </summary>
     public bool IsPresent()
     {
         if (kind == AnimalKind.Legendary)
@@ -503,6 +532,7 @@ public class Animal : MonoBehaviour
         return value;
     }
 
+    /// <summary>Makes the animal alert to a possible danger without necessarily running.</summary>
     public void NoticeThreat(Vector3 danger)
     {
         if (brain != null && brain.isActiveAndEnabled)
@@ -511,6 +541,7 @@ public class Animal : MonoBehaviour
             FleeImmediate(danger);
     }
 
+    /// <summary>Makes the animal run from a danger.</summary>
     public void FleeFrom(Vector3 danger)
     {
         if (brain != null && brain.isActiveAndEnabled)
@@ -519,6 +550,7 @@ public class Animal : MonoBehaviour
             FleeImmediate(danger);
     }
 
+    /// <summary>Starts running in a direction for a number of seconds (or the default flee time).</summary>
     public void BeginFlee(Vector3 direction, float duration)
     {
         fleeing = true;
@@ -534,23 +566,27 @@ public class Animal : MonoBehaviour
             transform.forward = direction;
     }
 
+    /// <summary>Stops running away.</summary>
     public void EndFlee()
     {
         fleeing = false;
         returningHome = false;
     }
 
+    /// <summary>Stands still in the idle animation.</summary>
     public void Hold()
     {
         UpdateAnimation(false);
     }
 
+    /// <summary>Turns to look at a point and stands still.</summary>
     public void Face(Vector3 worldPoint)
     {
         FaceDirection(worldPoint - transform.position);
         UpdateAnimation(false);
     }
 
+    /// <summary>Walks or runs toward a point, staying on the ground, for this update.</summary>
     public void MoveOnGround(Vector3 destination, float speed, bool running)
     {
         FaceDirection(destination - transform.position);
@@ -559,6 +595,10 @@ public class Animal : MonoBehaviour
         UpdateAnimation(running);
     }
 
+    /// <summary>
+    /// Moves one update along a direction on the ground. Returns false if it couldn't move (blocked or no
+    /// direction).
+    /// </summary>
     public bool MoveHeading(Vector3 direction, float speed)
     {
         direction.y = 0f;
@@ -595,6 +635,7 @@ public class Animal : MonoBehaviour
         BeginFlee(dir, fleeDuration);
     }
 
+    /// <summary>Counts down the flee timer and starts heading home when it runs out.</summary>
     public void TickFlee(float dt)
     {
         fleeTimer -= dt;
@@ -646,17 +687,23 @@ public class Animal : MonoBehaviour
         }
     }
 
+    /// <summary>Hits the animal in the body from the front (used by thrown axes and simple hits).</summary>
     public void Hit()
     {
         Hit(transform.forward);
     }
 
+    /// <summary>Hits the animal in the body from a given direction.</summary>
     public void Hit(Vector3 shotDirection)
     {
         Vector3 point = transform.position + Vector3.up * 1.05f;
         ApplyHit(shotDirection, point, Vector3.up, true);
     }
 
+    /// <summary>
+    /// Hits the animal at an exact point. The hit zone, gun power and distance decide whether it dies,
+    /// limps or runs off wounded.
+    /// </summary>
     public void Hit(Vector3 shotDirection, Vector3 point, Vector3 normal, float power = 1f)
     {
         ApplyHit(shotDirection, point, normal, false, power);
@@ -943,12 +990,14 @@ public class Animal : MonoBehaviour
         return "It drops.";
     }
 
+    /// <summary>Kills the animal for a rival hunter; the player gets no credit.</summary>
     public void RivalKill(Vector3 direction)
     {
         if (dead || !IsPresent()) return;
         FinishKill(direction, playerCredit: false);
     }
 
+    /// <summary>Kills the animal as prey of a predator; the player gets no credit.</summary>
     public void PredatorKill(Vector3 direction)
     {
         if (dead || !IsPresent()) return;

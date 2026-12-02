@@ -8,12 +8,18 @@ public struct MeatSource : IEquatable<MeatSource>
     public float weightKg;
     public string shotPlace;
 
+    /// <summary>
+    /// Records an animal's weight and where it was shot. Unknown shot places count as a body shot.
+    /// </summary>
     public MeatSource(float weightKg, string shotPlace)
     {
         this.weightKg = weightKg;
         this.shotPlace = CanonicalShotPlace(shotPlace);
     }
 
+    /// <summary>
+    /// True if the weight is a real positive number (meat from older saves may not have one).
+    /// </summary>
     public bool IsKnown => weightKg > 0f && !float.IsNaN(weightKg) && !float.IsInfinity(weightKg);
 
     // Unrecognized shot labels use the conservative body-shot appraisal.
@@ -25,6 +31,9 @@ public struct MeatSource : IEquatable<MeatSource>
         return "Body";
     }
 
+    /// <summary>
+    /// Two sources are equal when both weight and shot place match, or when both are unknown.
+    /// </summary>
     public bool Equals(MeatSource other)
     {
         if (!IsKnown || !other.IsKnown)
@@ -51,6 +60,10 @@ public static class MeatPriceFuzzy
     public const int RawBasePrice = 4;
     public const int CookedBasePrice = 7;
 
+    /// <summary>
+    /// Coin price of one piece of meat, raw or cooked, from the animal's size and the damage done by the
+    /// shot.
+    /// </summary>
     public static int Price(MeatSource source, bool cooked)
     {
         int basePrice = cooked ? CookedBasePrice : RawBasePrice;
@@ -71,6 +84,10 @@ public static class MeatPriceFuzzy
         }
     }
 
+    /// <summary>
+    /// The fuzzy price multiplier (about 0.45 to 1.8) for an animal's weight and meat damage (0 clean to 1
+    /// badly damaged).
+    /// </summary>
     public static float Multiplier(float weightKg, float damage01)
     {
         // Saturating shoulders cover the whole input range, including invalid tool/save data.

@@ -2,27 +2,47 @@ using HuntingGame.Ballistics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// The hunter's guns (pistol, shotgun, rifle, sniper and others): equipping and holstering, aiming down
+/// sights and scopes, firing, recoil, reloading, ammunition and skins. Builds a first-person view model and
+/// a third-person model in the hands, and racks unused guns on the backpack.
+/// </summary>
 [DefaultExecutionOrder(150)]
 public class PlayerShotgun : MonoBehaviour
 {
+    /// <summary>The player's gun controller.</summary>
     public static PlayerShotgun Instance { get; private set; }
+    /// <summary>True while a gun is in the hunter's hands.</summary>
     public static bool IsEquipped => Instance != null && Instance.equipped;
+    /// <summary>True while the aim button is held.</summary>
     public static bool IsAiming => Instance != null && Instance.aimHeld;
+    /// <summary>How far the gun is raised to the shoulder, from 0 (carried) to 1 (fully aimed).</summary>
     public static float Mount => Instance != null ? Instance.mount : 0f;
+    /// <summary>Recoil strength this frame, 0–1, for the body animation.</summary>
     public static float RecoilKick => Instance != null ? Mathf.Clamp01(Instance.recoil * Instance.kickScale) : 0f;
+    /// <summary>How far the shotgun is broken open or pumped, 0–1, for the support hand.</summary>
     public static float PumpPull => Instance != null ? Instance.breakOpen : 0f;
+    /// <summary>Upward camera kick from recoil, in degrees.</summary>
     public static float ViewKick { get; private set; }
+    /// <summary>Camera roll from recoil, in degrees.</summary>
     public static float ViewRoll { get; private set; }
+    /// <summary>How far the gun is drawn, from 0 (on the pack) to 1 (in the hands).</summary>
     public static float GunPresent { get; private set; } = 1f;
+    /// <summary>How far the axe is drawn, from 0 (on the belt) to 1 (in the hand).</summary>
     public static float AxePresent { get; private set; }
 
+    /// <summary>Field-of-view multiplier when fully aimed (scope or iron-sight zoom).</summary>
     public static float AimFovScale => Instance != null && Instance.active != null && Instance.equipped
         ? Instance.active.zoom
         : 1f;
     const float ScopeEntry = 0.88f;
+    /// <summary>True while looking through a scope in first person.</summary>
     public static bool ScopeIsUp => PlayerView.IsFirstPerson() && Instance != null && Instance.equipped &&
         !Instance.reloading && !Instance.gunHolster && Instance.active != null && Instance.active.scope && Mount >= ScopeEntry;
 
+    /// <summary>
+    /// Field-of-view multiplier for the camera right now, blending into the scope as the gun is raised.
+    /// </summary>
     public static float ViewFovScale(bool firstPerson)
     {
         if (Instance == null || !Instance.equipped || Instance.active == null) return 1f;
@@ -32,7 +52,11 @@ public class PlayerShotgun : MonoBehaviour
             Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ScopeEntry, 1f, Mount))) : frame;
     }
 
+    /// <summary>True while the equipped gun is reloading.</summary>
     public static bool IsReloading => Instance != null && Instance.equipped && Instance.reloading;
+    /// <summary>
+    /// How much the hands should follow the gun's carry grip (less while aiming, drawing or reloading).
+    /// </summary>
     public float CarryGripWeight
     {
         get
@@ -42,8 +66,10 @@ public class PlayerShotgun : MonoBehaviour
             return (1f - mount) * GunPresent * (1f - reloadWeight);
         }
     }
+    /// <summary>How much the gun swings with the walking stride, 0–1.</summary>
     public float WalkingCarry => PlayerBodyAnimation.Instance != null
         ? Mathf.Clamp01(PlayerBodyAnimation.Instance.GroundGait) * CarryGripWeight : 0f;
+    /// <summary>Name and ammunition of the equipped gun for the HUD.</summary>
     public static string ActiveLabel => Instance != null && Instance.equipped && Instance.active != null
         ? Instance.active.label
         : "";
@@ -80,6 +106,7 @@ public class PlayerShotgun : MonoBehaviour
     Transform viewGun;
     FirstPersonGunHands viewHands;
     Transform handGun;
+    /// <summary>The third-person gun model in the hands, or null when no gun is out.</summary>
     public Transform HandGun => equipped ? handGun : null;
     Transform leftGrip;
     Transform cam;
@@ -415,12 +442,16 @@ public class PlayerShotgun : MonoBehaviour
                 : active.reserve + " cartridges left.");
     }
 
+    /// <summary>Spare cartridges carried for a gun, not counting the loaded magazine.</summary>
     public int CartridgeCount(HuntWeapon weapon)
     {
         Rig rig = RigFor(weapon);
         return rig != null ? rig.reserve : 0;
     }
 
+    /// <summary>
+    /// Adds (or with a negative amount, removes) spare cartridges for a gun, kept between 0 and 240.
+    /// </summary>
     public void AddCartridges(HuntWeapon weapon, int amount)
     {
         Rig rig = RigFor(weapon);
@@ -467,8 +498,13 @@ public class PlayerShotgun : MonoBehaviour
             rig.reserve = amount;
     }
 
+    /// <summary>The gun currently in the hands, or None.</summary>
     public HuntWeapon Equipped => equipped && active != null ? active.id : HuntWeapon.None;
 
+    /// <summary>
+    /// Reads a gun's loaded rounds, magazine size and range. Returns false if the hunter doesn't have that
+    /// gun.
+    /// </summary>
     public bool TryRounds(HuntWeapon weapon, out int rounds, out int mag, out float gunRange)
     {
         rounds = 0;
@@ -493,6 +529,10 @@ public class PlayerShotgun : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Draws a gun (or None to holster). Refused for guns that are locked, not on the hotbar, or while
+    /// riding or swimming.
+    /// </summary>
     public void Equip(HuntWeapon weapon)
     {
         if (built == null)
@@ -500,7 +540,7 @@ public class PlayerShotgun : MonoBehaviour
         if (weapon != HuntWeapon.None &&
             ((int)weapon < 0 || (int)weapon >= built.Length || built[(int)weapon] == null
             || (!HuntProgress.WeaponUnlocked(weapon) && !(Inventory.Instance != null && Inventory.Instance.OwnsWeapon(weapon)))
-            || (Inventory.Instance != null && (Inventory.Instance.HotbarKeyFor(weapon) == 0 || RideableHorse.IsRiding))))
+            || (Inventory.Instance != null && (Inventory.Instance.HotbarKeyFor(weapon) == 0 || RideableHorse.IsRiding || PlayerMove.Swimming))))
             return;
 
         if (active != null)
@@ -682,6 +722,7 @@ public class PlayerShotgun : MonoBehaviour
         rot = Quaternion.Euler(76f, 14f, 8f);
     }
 
+    /// <summary>Draws or holsters the first gun on the hotbar.</summary>
     public void Toggle()
     {
         if (Inventory.Instance != null)
@@ -693,6 +734,9 @@ public class PlayerShotgun : MonoBehaviour
         Equip(equipped ? HuntWeapon.None : HuntWeapon.Pistol);
     }
 
+    /// <summary>
+    /// World position of the muzzle of the gun the player sees. Returns false if no gun is out.
+    /// </summary>
     public bool TryMuzzle(out Vector3 world)
     {
         Transform gun = CameraViewSwitcher.Instance != null && CameraViewSwitcher.Instance.IsFirstPerson
@@ -708,6 +752,10 @@ public class PlayerShotgun : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Fires the equipped gun if it is drawn, loaded and not reloading. Handles recoil, sound, tracers,
+    /// hits and the empty click.
+    /// </summary>
     public void TryFire()
     {
         if (!DeerChallenge.AllowFire())
@@ -863,8 +911,12 @@ public class PlayerShotgun : MonoBehaviour
         }
     }
 
+    /// <summary>Where the third-person gun is held, relative to the body.</summary>
     public Vector3 ThirdPersonAnchor { get; private set; }
 
+    /// <summary>
+    /// World positions for the right hand (grip) and left hand (fore-end), including the reload motion.
+    /// </summary>
     public void GetGripTargets(out Vector3 rightTarget, out Vector3 leftTarget)
     {
         rightTarget = handGun.TransformPoint(rightGripLocal);
@@ -948,6 +1000,9 @@ public class PlayerShotgun : MonoBehaviour
         hold.HandsOnWeapon(rightHandTarget, leftHandTarget, barrel);
     }
 
+    /// <summary>
+    /// Reload pose weight from reload progress: eases in over the first 18% and out over the last 18%.
+    /// </summary>
     public static float ReloadPose01(float progress) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.18f, progress))
         * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.82f, 1f, progress)));
 
@@ -1024,6 +1079,7 @@ public class PlayerShotgun : MonoBehaviour
         RefreshSkin(id);
     }
 
+    /// <summary>Re-applies the chosen skin to a gun's models after it changes in the inventory.</summary>
     public void RefreshSkin(HuntWeapon weapon)
     {
         Rig rig = RigFor(weapon);
@@ -1104,8 +1160,10 @@ public class PlayerShotgun : MonoBehaviour
         }
     }
 
+    /// <summary>Progress of moving a gun between the backpack and the hands, or 0 when not moving.</summary>
     public float PackTransfer => gunClock >= 0f && active != null
         ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 1f, GunPresent)) : 0f;
+    /// <summary>True if the active gun is racked on the left side of the backpack.</summary>
     public bool LeftPackLane => active != null && active.rackLane == 1;
 
     void FitPackStrap(Rig rig, Vector3 center, Quaternion torso, float side)

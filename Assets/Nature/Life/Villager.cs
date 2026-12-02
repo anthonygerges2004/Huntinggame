@@ -9,6 +9,10 @@ using UnityEngine;
 /// </summary>
 public partial class Villager : MonoBehaviour
 {
+    /// <summary>
+    /// What a villager does: wander the settlement, stand guard, patrol, fish from a jetty, travel the
+    /// roads, or run a shop.
+    /// </summary>
     public enum Role { Wanderer, Guard, Patrol, Fisher, Traveler, Shopkeeper }
 
     public Role role;
@@ -38,7 +42,9 @@ public partial class Villager : MonoBehaviour
     Renderer[] renderers;
 
     int health = 3;
+    /// <summary>True once the villager has been killed.</summary>
     public bool Down => health == 0;
+    /// <summary>True while the villager is asleep at night.</summary>
     public bool Sleeping { get; private set; }
     static int talkFrame = -1;
     float hurtUntil;
@@ -89,6 +95,9 @@ public partial class Villager : MonoBehaviour
         }
         return focus = best;
     }
+    /// <summary>
+    /// The player hit the villager. Three hits kill them, which makes the player wanted by the guards.
+    /// </summary>
     public void Hurt()
     {
         if (Down) return;
@@ -122,16 +131,31 @@ public partial class Villager : MonoBehaviour
             capsule.center = Vector3.up * 0.87f;
             capsule.radius = 0.25f;
         }
-        SetupOccupation();
+        firstName = null;
+        _ = FirstName;
+        if (role == Role.Fisher) nextBite = Time.time + Random.Range(15f, 45f);
     }
+
+    bool workChecked;
 
     void Update()
     {
+        // Trades are handed out on the first frame, after every Start has run, so the village market has
+        // already picked its shopkeepers and they are not given a second job.
+        if (!workChecked)
+        {
+            workChecked = true;
+            SetupOccupation();
+            // Collect parts after the job props exist (the delivery crate is hidden at first),
+            // so a hidden worker never leaves a floating crate behind.
+            renderers = GetComponentsInChildren<Renderer>(true);
+        }
+
         if (Time.time >= nextCull)
         {
             nextCull = Time.time + 0.5f + Random.value * 0.2f;
             bool near = keepVisibleWhenFar ||
-                        Vector3.Distance(PlayerView.Position(), transform.position) < CullDistance;
+                        GameCulling.StaysVisible(visible, GameCulling.ViewDistance(transform.position + Vector3.up), CullDistance);
             if (near != visible)
             {
                 visible = near;
@@ -152,6 +176,8 @@ public partial class Villager : MonoBehaviour
         bool withinReach = Vector3.Distance(PlayerView.Position(), transform.position) < 3.2f;
         if (Down || (night && role != Role.Guard && role != Role.Patrol))
         {
+            if (chatPartner != null) EndChat();
+            if (occupation >= 0) resumeWork = true;
             if (!Down && !Sleeping && role == Role.Wanderer && settlement != null && nightRoute.Count == 0)
                 settlement.RouteTo(transform.position, restSpot, nightRoute);
             if (!Down && !Sleeping && nightStep < nightRoute.Count)
@@ -191,11 +217,20 @@ public partial class Villager : MonoBehaviour
             }
         }
         if (Time.time < hurtUntil) { Animate(false, dt); return; }
+        if (TickChat(dt))
+        {
+            Animate(false, dt);
+            AnimateChat();
+            return;
+        }
         bool walking = false;
         switch (role)
         {
             case Role.Wanderer:
                 walking = occupation >= 0 ? TickOccupation(dt) : TickWanderer(dt);
+                break;
+            case Role.Fisher:
+                TickFisher();
                 break;
             case Role.Patrol:
             case Role.Traveler:
@@ -256,6 +291,71 @@ public partial class Villager : MonoBehaviour
         }
 
         return true;
+    }
+
+    // ------------------------------------------------------------------ fishing from the jetty
+
+    int fishCaught;
+    float nextBite;
+    bool fishLanded;
+    Transform fishInHand;
+    static Material fishMaterial;
+
+    // 0 waiting for a bite, 1 reeling in, 2 holding up the catch.
+    int FisherStage => nextBite <= 0f || Time.time < nextBite ? 0 : Time.time < nextBite + 3f ? 1 : 2;
+    string FisherAction() => FisherStage == 1 ? "Reeling one in" : FisherStage == 2 ? "Landed a fish" : "Waiting for a bite";
+
+    void TickFisher()
+    {
+        if (nextBite <= 0f) nextBite = Time.time + Random.Range(25f, 60f);
+        int stage = FisherStage;
+        if (stage == 2 && !fishLanded)
+        {
+            fishLanded = true;
+            fishCaught++;
+            ShowFish(true);
+        }
+        if (Time.time >= nextBite + 6f)
+        {
+            fishLanded = false;
+            ShowFish(false);
+            nextBite = Time.time + Random.Range(25f, 60f);
+        }
+    }
+
+    void ShowFish(bool show)
+    {
+        if (fishInHand == null)
+        {
+            if (!show || armL == null) return;
+            if (fishMaterial == null)
+            {
+                fishMaterial = new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
+                fishMaterial.color = new Color(0.62f, 0.66f, 0.62f);
+            }
+            GameObject fish = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            fish.name = "Caught fish";
+            Destroy(fish.GetComponent<Collider>());
+            fish.transform.SetParent(armL, false);
+            fish.transform.localPosition = new Vector3(0f, -0.68f, 0.05f);
+            fish.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            fish.transform.localScale = new Vector3(0.1f, 0.16f, 0.06f);
+            fish.GetComponent<Renderer>().sharedMaterial = fishMaterial;
+            fishInHand = fish.transform;
+            renderers = GetComponentsInChildren<Renderer>(true);
+        }
+        fishInHand.gameObject.SetActive(show);
+    }
+
+    // Talking hands: the opener gestures while speaking, the listener nods.
+    void AnimateChat()
+    {
+        if (armR == null || head == null) return;
+        bool speaking = CurrentChatLine() != null;
+        if (speaking)
+            armR.localRotation = Quaternion.Euler(-35f + Mathf.Sin(Time.time * 5f) * 12f, 0f, 14f + Mathf.Sin(Time.time * 3f) * 6f);
+        else
+            head.localRotation = Quaternion.Euler(Mathf.Max(0f, Mathf.Sin(Time.time * 4f)) * 10f, 0f, 0f);
     }
 
     // Returns true on arrival.
@@ -319,8 +419,18 @@ public partial class Villager : MonoBehaviour
                 armL.localRotation = Quaternion.Euler(-15f * greeting, 0f, -5f);
                 break;
             case Role.Fisher:
-                armR.localRotation = Quaternion.Euler(-70f + Mathf.Sin(Time.time * 0.9f) * 4f, 0f, 0f);
-                armL.localRotation = Quaternion.Euler(-60f, 0f, -10f);
+                int stage = FisherStage;
+                if (stage == 1)
+                {
+                    // Rod raised and jerking while the fish fights.
+                    armR.localRotation = Quaternion.Euler(-100f + Mathf.Sin(Time.time * 14f) * 10f, 0f, 0f);
+                    armL.localRotation = Quaternion.Euler(-75f + Mathf.Sin(Time.time * 9f) * 15f, 0f, -10f);
+                }
+                else
+                {
+                    armR.localRotation = Quaternion.Euler(-70f + Mathf.Sin(Time.time * 0.9f) * 4f, 0f, 0f);
+                    armL.localRotation = stage == 2 ? Quaternion.Euler(-115f, 0f, -20f) : Quaternion.Euler(-60f, 0f, -10f);
+                }
                 break;
             default:
                 float breathe = walking ? 0f : Mathf.Sin(Time.time * 1.6f + phase) * 2f;

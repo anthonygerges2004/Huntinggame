@@ -67,6 +67,26 @@ public class GunChoiceFuzzyTests
     }
 
     [Test]
+    public void FarTarget_InTheGamesStartingWind_PicksTheSniper()
+    {
+        // WindSystem starts halfway through its 0.25–1 range.
+        var target = GunChoiceFuzzy.Target.Deer();
+        target.wind = 0.625f;
+        GunChoiceFuzzy.Choice choice = GunChoiceFuzzy.Choose(FullSample(200f), target, GunChoiceFuzzy.Bands.Standard());
+        Assert.AreEqual(HuntWeapon.Sniper, choice.weapon);
+    }
+
+    [Test]
+    public void FarTarget_InAGale_FallsBackToTheRifle()
+    {
+        var target = GunChoiceFuzzy.Target.Deer();
+        target.wind = 0.95f;
+        GunChoiceFuzzy.Choice choice = GunChoiceFuzzy.Choose(FullSample(200f), target, GunChoiceFuzzy.Bands.Standard());
+        Assert.AreEqual(HuntWeapon.Rifle, choice.weapon);
+        Assert.AreEqual(0f, choice.sniper);
+    }
+
+    [Test]
     public void HeldRifle_StaysWhenTheSniperIsOnlySlightlyBetter()
     {
         GunChoiceFuzzy.Choice choice = GunChoiceFuzzy.Choose(new GunChoiceFuzzy.Sample
@@ -136,7 +156,12 @@ public class GunChoiceFuzzyTests
 
     static GunChoiceFuzzy.Choice Full(float distance)
     {
-        return GunChoiceFuzzy.Choose(new GunChoiceFuzzy.Sample
+        return GunChoiceFuzzy.Choose(FullSample(distance));
+    }
+
+    static GunChoiceFuzzy.Sample FullSample(float distance)
+    {
+        return (new GunChoiceFuzzy.Sample
         {
             distance = distance,
             shotgunRounds = 2,

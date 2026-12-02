@@ -37,7 +37,9 @@ public class HuntVisibility : MonoBehaviour
             if (renderer == null)
                 continue;
 
-            renderer.forceRenderingOff = false;
+            var playerBody = renderer.forceRenderingOff ? renderer.GetComponentInParent<SurvivalistBody>() : null;
+            if (playerBody == null || !playerBody.IsHiddenSourceRenderer(renderer))
+                renderer.forceRenderingOff = false;
             if (offLayer >= 0 && renderer.gameObject.layer == offLayer)
                 renderer.gameObject.layer = 0;
         }
@@ -53,12 +55,14 @@ public class HuntVisibility : MonoBehaviour
         }
     }
 
+    /// <summary>True if the bounds are fully outside the camera view (with a small margin).</summary>
     public static bool Outside(Plane[] planes, Bounds bounds)
     {
         bounds.Expand(FrustumPad);
         return !GeometryUtility.TestPlanesAABB(planes, bounds);
     }
 
+    /// <summary>Projects bounds onto the screen. Returns false if they are behind the camera.</summary>
     public static bool TryViewport(Camera cam, Bounds bounds, out Rect rect, out float nearZ, out float farZ)
     {
         rect = default;
@@ -93,6 +97,7 @@ public class HuntVisibility : MonoBehaviour
         return true;
     }
 
+    /// <summary>True if one screen rectangle is fully covered by a nearer one.</summary>
     public static bool Covers(Rect face, float faceNear, Rect cover, float coverFar, float inset)
     {
         if (faceNear < coverFar + DepthGap)
@@ -104,6 +109,7 @@ public class HuntVisibility : MonoBehaviour
             && face.yMax <= cover.yMax - inset;
     }
 
+    /// <summary>True if a nearer object fully hides the subject from the camera.</summary>
     public static bool Occluded(Camera cam, Bounds subject, Bounds occluder)
     {
         occluder.extents *= 0.82f;
@@ -116,6 +122,9 @@ public class HuntVisibility : MonoBehaviour
         return Covers(face, faceNear, cover, coverFar, CoverInset);
     }
 
+    /// <summary>
+    /// True if an object is solid and big enough to hide things behind it (animals and trees don't count).
+    /// </summary>
     public static bool Solid(Transform root, Bounds bounds)
     {
         if (root == null || !SolidSize(bounds))
@@ -127,6 +136,7 @@ public class HuntVisibility : MonoBehaviour
         return !NamedFoliage(root);
     }
 
+    /// <summary>True if bounds are large enough on two axes to block the view.</summary>
     public static bool SolidSize(Bounds bounds)
     {
         float x = bounds.extents.x;

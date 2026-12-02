@@ -1,5 +1,9 @@
 using UnityEngine;
 
+/// <summary>
+/// A fish swimming in a lake: cruising, jumping now and then, swimming to a float, and being pulled on the
+/// line.
+/// </summary>
 public class LakeFish : MonoBehaviour
 {
     static Material bodyMat;
@@ -17,9 +21,12 @@ public class LakeFish : MonoBehaviour
     Vector3 jumpFrom;
     Vector3 jumpTo;
 
+    /// <summary>True while the fish is going to a float or is on the hook.</summary>
     public bool Busy => lure.HasValue;
+    /// <summary>True once the fish has reached the float.</summary>
     public bool AtLure => lure.HasValue && Vector3.Distance(transform.position, lure.Value) < 0.5f;
 
+    /// <summary>Creates a fish in a lake at a position.</summary>
     public static LakeFish Spawn(LakeWater lake, Vector3 position)
     {
         if (bodyMat == null)
@@ -68,12 +75,14 @@ public class LakeFish : MonoBehaviour
         return mat;
     }
 
+    /// <summary>Sends the fish to a float.</summary>
     public void GoTo(Vector3 point)
     {
         lure = point;
         speed = cruiseSpeed;
     }
 
+    /// <summary>Makes the hooked fish follow the line to a point.</summary>
     public void FollowHook(Vector3 point)
     {
         Vector3 motion = Vector3.ProjectOnPlane(point - transform.position, Vector3.up);
@@ -84,6 +93,7 @@ public class LakeFish : MonoBehaviour
         transform.position = point;
     }
 
+    /// <summary>Lets the fish go; it darts away and resumes cruising.</summary>
     public void Release()
     {
         lure = null;

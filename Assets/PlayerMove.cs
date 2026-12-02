@@ -1,6 +1,11 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// First-person and third-person movement for the hunter: walking, sprinting with stamina, crouching,
+/// jumping, swimming, mouse look and riding input. Also publishes the player's gait and noise so animals
+/// can hear the hunter.
+/// </summary>
 [DefaultExecutionOrder(-50)]
 public class PlayerMove : MonoBehaviour
 {
@@ -21,11 +26,23 @@ public class PlayerMove : MonoBehaviour
     public static bool IsCrouching;
     public static bool IsMoving;
     public static bool IsSprinting;
+    /// <summary>
+    /// True while sprinting on foot or galloping on a horse. Used by animal hearing and by weapon sway.
+    /// </summary>
     public static bool IsMovingFast => IsSprinting || (RideableHorse.Mounted != null && RideableHorse.Mounted.GallopBlend > 0.5f);
     public static bool Frozen;
+    /// <summary>Sprint stamina from 0 (exhausted) to 1 (full).</summary>
     public static float Stamina01 { get; private set; } = 1f;
+    /// <summary>
+    /// How loud the ground underfoot is (grass is quieter than rock); 1 is normal. Scales footstep noise
+    /// for animal hearing.
+    /// </summary>
     public static float SurfaceNoise { get; private set; } = 1f;
 
+    /// <summary>
+    /// Publishes the current gait. Called by the player each frame and by the horse while riding, so
+    /// animals and animations read one shared state.
+    /// </summary>
     public static void SetGait(bool moving, bool sprinting, bool crouching, float surfaceNoise)
     {
         IsMoving = moving;
@@ -34,6 +51,7 @@ public class PlayerMove : MonoBehaviour
         SurfaceNoise = surfaceNoise < 0.05f ? 0.05f : surfaceNoise;
     }
 
+    /// <summary>Current up/down look angle of the camera, in degrees.</summary>
     public float LookPitch => xRotation;
 
     CharacterController controller;
@@ -44,6 +62,21 @@ public class PlayerMove : MonoBehaviour
     float sprintRemaining;
     float surfaceTimer;
     float fallSpeed;
+    bool wasSwimming;
+    bool diveKeyHeldOnExit;
+
+    /// <summary>True while the hunter is in deep water. Hands are free: tools go on the pack.</summary>
+    public static bool Swimming { get; private set; }
+
+    static void SetSwimming(bool swimming)
+    {
+        if (Swimming == swimming)
+            return;
+        Swimming = swimming;
+        // Guns, axe and rod go onto the pack in the water and come back on land.
+        if (Inventory.Instance != null)
+            Inventory.Instance.ApplySelectedWeapon(false);
+    }
 
     void Start()
     {
@@ -149,7 +182,8 @@ public class PlayerMove : MonoBehaviour
             return;
         }
 
-        IsCrouching = Keyboard.current.leftCtrlKey.isPressed;
+        if (!Keyboard.current.leftCtrlKey.isPressed) diveKeyHeldOnExit = false;
+        IsCrouching = !wasSwimming && !diveKeyHeldOnExit && Keyboard.current.leftCtrlKey.isPressed;
         // A heavy carcass load rules out sprinting.
         bool carrying = CarcassBackCarry.IsCarrying;
         bool running = !IsCrouching && !PlayerShotgun.IsAiming && !Inventory.TooHeavyToSprint && Keyboard.current.leftShiftKey.isPressed;
@@ -170,8 +204,18 @@ public class PlayerMove : MonoBehaviour
             UpdateSprint(false);
             SetNoise(false, false);
             fallSpeed = 0f; // water breaks the fall
+            wasSwimming = true;
+            SetSwimming(true);
             Swim(move, surface, current);
             return;
+        }
+
+        if (wasSwimming)
+        {
+            wasSwimming = false;
+            SetSwimming(false);
+            diveKeyHeldOnExit = Keyboard.current.leftCtrlKey.isPressed;
+            verticalSpeed = Mathf.Min(0f, verticalSpeed);
         }
 
         if (controller.isGrounded && verticalSpeed < 0f)

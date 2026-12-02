@@ -162,7 +162,9 @@ public class OpenWorld : MonoBehaviour
 
     void ApplyPropLod(Prop prop, float distance)
     {
-        ShadowCastingMode mode = distance < 90f ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        // Cast shadows exactly as far as the Graphics preset draws them, so roaming trees and
+        // rocks keep their shadows alongside the terrain trees instead of popping off early.
+        ShadowCastingMode mode = distance < GraphicsQuality.ShadowCutoff ? ShadowCastingMode.On : ShadowCastingMode.Off;
         // Harvesting can add renderers to a tree between refreshes.
         if (!prop.tree && prop.appliedShadowMode == mode)
             return;

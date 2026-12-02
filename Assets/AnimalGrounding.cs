@@ -41,6 +41,7 @@ public class AnimalGrounding : MonoBehaviour
     Vector3 carcassPosition, carcassScale;
     Quaternion carcassRotation;
 
+    /// <summary>Adds grounding to a land animal if it doesn't have it yet.</summary>
     public static void Ensure(Animal animal)
     {
         if (animal == null || animal.kind == AnimalKind.Bird)
@@ -219,6 +220,7 @@ public class AnimalGrounding : MonoBehaviour
         PlaceModel();
     }
 
+    /// <summary>Puts a living animal's root back on the ground height without moving it sideways.</summary>
     public static void GroundLivingRoot(Animal owner)
     {
         if (owner == null || owner.Dead || owner.kind == AnimalKind.Bird) return;

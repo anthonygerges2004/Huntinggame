@@ -3,6 +3,10 @@ using UnityEngine;
 
 namespace HuntingGame.Animals
 {
+    /// <summary>
+    /// Updates all animal AI from one place. Near animals update every frame, farther ones less often, and
+    /// distant ones sleep, so hundreds of animals stay cheap.
+    /// </summary>
     [DefaultExecutionOrder(-100)]
     public class AnimalAiScheduler : MonoBehaviour
     {
@@ -23,6 +27,7 @@ namespace HuntingGame.Animals
         float reducedInterval;
         int slice;
 
+        /// <summary>Adds an animal to the scheduler (or queues it until the scheduler exists).</summary>
         public static void Register(IAnimalAi agent)
         {
             if (agent == null)
@@ -52,6 +57,10 @@ namespace HuntingGame.Animals
             pendingCount++;
         }
 
+        /// <summary>
+        /// Lets every animal hear a loud sound at a point (for example a gunshot); each one reacts if it is
+        /// within the radius.
+        /// </summary>
         public static void Alert(Vector3 position, float radius)
         {
             if (current == null || radius <= 0f)
@@ -60,6 +69,7 @@ namespace HuntingGame.Animals
             current.AlertNow(position, radius * radius);
         }
 
+        /// <summary>Removes an animal from the scheduler.</summary>
         public static void Unregister(IAnimalAi agent)
         {
             if (current != null)

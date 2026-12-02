@@ -38,11 +38,17 @@ public class AmbientCreature : MonoBehaviour
         waitUntil = Time.time + Random.Range(0f, 4f);
     }
 
+    /// <summary>
+    /// Collects the creature's renderers again (after tack is fitted), so distance culling hides every
+    /// part.
+    /// </summary>
     public void RefreshRenderers()
     {
-        renderers = GetComponentsInChildren<Renderer>();
+        // Include parts that are switched off right now, so they are hidden with the animal too.
+        renderers = GetComponentsInChildren<Renderer>(true);
     }
 
+    /// <summary>Turns off the animal pack's own player-control and camera scripts on a model.</summary>
     public static void DisableImportedControls(GameObject go)
     {
         foreach (MonoBehaviour behaviour in go.GetComponentsInChildren<MonoBehaviour>(true))
@@ -65,7 +71,8 @@ public class AmbientCreature : MonoBehaviour
         if (Time.time >= nextCull)
         {
             nextCull = Time.time + 0.6f;
-            bool near = PauseWander || Vector3.Distance(PlayerView.Position(), transform.position) < CullDistance;
+            bool near = PauseWander ||
+                GameCulling.StaysVisible(visible, GameCulling.ViewDistance(transform.position + Vector3.up), CullDistance);
             if (near != visible)
             {
                 visible = near;

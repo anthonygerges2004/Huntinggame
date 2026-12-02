@@ -3,12 +3,22 @@ using UnityEngine;
 namespace HuntingGame.Senses
 {
     /// <summary>
-    /// Zero-order Sugeno score for how threatening the hunter is to a deer.
+    /// Fuzzy score for how threatening the hunter is to a deer.
+    /// Each sense (smell, hearing, sight) is a zero-order Sugeno rule base: triangular
+    /// close/medium/far distance sets that sum to one, with constant consequents blended by
+    /// weighted average (hearing also crosses distance with quiet/walk/sprint noise sets).
+    /// The three senses are then combined with a bounded corroboration sum:
+    /// strongest + 0.18 × (the other two) × (1 − strongest). It stays within 0–1 and never
+    /// decreases when any sense rises, so extra senses add alarm without overshooting.
     /// Deer notice a scent or a still shape and stare. They sprint when the hunter
     /// is very close, moves in view, or makes a sudden noise.
     /// </summary>
     public static class DeerThreatFuzzy
     {
+        /// <summary>
+        /// What the deer can sense this moment: distance, its sense ranges, wind direction, line of sight,
+        /// the hunter's noise and the time of day.
+        /// </summary>
         public struct Sample
         {
             public float distance;
@@ -29,6 +39,7 @@ namespace HuntingGame.Senses
             public float timeOfDay;
         }
 
+        /// <summary>How threatening the hunter is to the deer, from 0 (unaware) to 1 (bolt now).</summary>
         public static float Evaluate(Sample sample)
         {
             float smell = SmellScore(sample);
@@ -70,7 +81,7 @@ namespace HuntingGame.Senses
 
         static float SightScore(Sample sample, Daylight light)
         {
-            if (sample.viewBlocked || sample.viewDot <= sample.viewEdgeDot || sample.sightRange <= 0f || sample.distance > sample.sightRange) return 0f;
+            if (sample.viewBlocked || sample.viewDot <= sample.viewEdgeDot || sample.sightRange <= 0f || sample.distance >= sample.sightRange) return 0f;
             float facing = Mathf.InverseLerp(sample.viewEdgeDot, 1f, sample.viewDot);
             float angular = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(facing * 4f))
                 * Mathf.Lerp(0.72f, 1f, facing);
@@ -80,6 +91,9 @@ namespace HuntingGame.Senses
             // Keep a weak, clear sighting actionable at the outer edge of the view.
             float score = DistanceRules(sample.distance, sample.sightRange / 0.84f, close,
                 Mathf.Lerp(0.44f, 0.74f, moving), Mathf.Lerp(0.32f, 0.55f, moving));
+            // Fade out over the last 12% of the view instead of dropping to zero at the limit,
+            // so a hunter standing right at the edge doesn't flicker in and out of sight.
+            score *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.88f * sample.sightRange, sample.sightRange, sample.distance));
             float clear = sample.viewClear > 0f ? Mathf.Clamp01(sample.viewClear) : 1f;
             return Mathf.Clamp01(score * angular * clear * (1f + 0.15f * light.dusk - 0.28f * light.night));
         }

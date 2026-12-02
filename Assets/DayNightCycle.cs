@@ -1,5 +1,9 @@
 using UnityEngine;
 
+/// <summary>
+/// The day and night cycle: moves the sun and moon, switches skyboxes, sets the light level and counts
+/// days.
+/// </summary>
 public class DayNightCycle : MonoBehaviour
 {
     public static DayNightCycle Instance;
@@ -10,7 +14,9 @@ public class DayNightCycle : MonoBehaviour
     public Material skyboxNight;
     [Tooltip("Real minutes for one full day and night.")]
     public float dayLengthMinutes = 12f;
+    /// <summary>Length of one full day and night, in real seconds.</summary>
     public float dayLengthSeconds => Mathf.Max(0.1f, dayLengthMinutes) * 60f;
+    /// <summary>True between sunset and sunrise.</summary>
     public bool IsNight { get; private set; }
     /// <summary>Days survived, starting at 1. Ticks over each time the clock wraps.</summary>
     public int Day { get; private set; } = 1;
@@ -23,10 +29,16 @@ public class DayNightCycle : MonoBehaviour
     float ambientLevel = 1f;
     Material currentSkybox;
 
+    /// <summary>Amount of sunlight, from 0 (night) to 1 (full day).</summary>
     public float Daylight { get; private set; } = 1f;
+    /// <summary>Current ambient light level.</summary>
     public float AmbientLevel => ambientLevel;
+    /// <summary>Time of day from 0 to 1. Sunset is at 0.5 and sunrise at 0.7.</summary>
     public float TimeOfDayNormalized => timeOfDay;
 
+    /// <summary>
+    /// Skips ahead to the next sunrise, for example when serving a night in the castle cell.
+    /// </summary>
     public void AdvanceToMorning()
     {
         if (timeOfDay >= 0.7f) Day++;
@@ -151,6 +163,7 @@ public class DayNightCycle : MonoBehaviour
     // 0..1 through the day: night runs from 0.5 to 0.7.
     public float TimeOfDay01 => timeOfDay;
 
+    /// <summary>Name of the current part of the day: Morning, Sunset, Night or Sunrise.</summary>
     public string TimeLabel()
     {
         if (timeOfDay < 0.2f)
